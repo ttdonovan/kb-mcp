@@ -14,7 +14,8 @@ List all collections and their sections with document counts and descriptions.
 
 ## search
 
-Full-text search across the knowledge base using BM25 ranking.
+Full-text search across the knowledge base using BM25 ranking, over each
+document's title, frontmatter `description` and `tags`, and body.
 
 **Parameters:**
 

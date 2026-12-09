@@ -26,6 +26,12 @@ const WRITER_MEMORY_BYTES: usize = 15_000_000;
 /// Longest excerpt, in characters, taken around the best match in a body.
 const EXCERPT_CHARS: usize = 300;
 
+/// How much a match counts in each field against one in the body: a page's
+/// title, description and tags say what it is about in a few words.
+const TITLE_BOOST: f32 = 2.0;
+const DESCRIPTION_BOOST: f32 = 1.5;
+const TAGS_BOOST: f32 = 1.5;
+
 pub struct SearchResult {
     pub doc_index: usize,
     pub score: f64,
@@ -51,6 +57,8 @@ struct Fields {
     collection: Field,
     path: Field,
     title: Field,
+    description: Field,
+    tags: Field,
     body: Field,
 }
 
@@ -126,6 +134,8 @@ impl Built {
             collection: schema.add_text_field("collection", STRING | STORED),
             path: schema.add_text_field("path", STRING | STORED),
             title: schema.add_text_field("title", text.clone()),
+            description: schema.add_text_field("description", text.clone()),
+            tags: schema.add_text_field("tags", text.clone()),
             body: schema.add_text_field("body", text | STORED),
         };
         let index = Index::create_in_ram(schema.build());
@@ -134,11 +144,18 @@ impl Built {
             .writer_with_num_threads(1, WRITER_MEMORY_BYTES)
             .context("failed to create the index writer")?;
         for d in documents {
+            let description = d
+                .frontmatter
+                .get("description")
+                .and_then(serde_yaml::Value::as_str)
+                .unwrap_or_default();
             writer
                 .add_document(doc!(
                     fields.collection => d.collection.as_str(),
                     fields.path => d.path.as_str(),
                     fields.title => d.title.as_str(),
+                    fields.description => description,
+                    fields.tags => d.tags.join(" "),
                     fields.body => d.body.as_str(),
                 ))
                 .with_context(|| format!("failed to index {}/{}", d.collection, d.path))?;
@@ -167,7 +184,11 @@ impl Built {
         max_results: usize,
     ) -> Result<Vec<SearchResult>> {
         let f = self.fields;
-        let mut parser = QueryParser::for_index(&self.index, vec![f.title, f.body]);
+        let mut parser =
+            QueryParser::for_index(&self.index, vec![f.title, f.description, f.tags, f.body]);
+        parser.set_field_boost(f.title, TITLE_BOOST);
+        parser.set_field_boost(f.description, DESCRIPTION_BOOST);
+        parser.set_field_boost(f.tags, TAGS_BOOST);
         parser.set_conjunction_by_default();
         // A stray operator or quote is read as text rather than failing the search.
         let (query, _) = parser.parse_query_lenient(query_str);
@@ -208,7 +229,7 @@ impl Built {
                 .fragment()
                 .trim()
                 .to_string();
-            // A match in the title alone has no fragment of the body.
+            // A match outside the body (title, description, tags) has no fragment of it.
             let excerpt = if fragment.is_empty() {
                 crate::format::extract_summary(&doc.body)
             } else {

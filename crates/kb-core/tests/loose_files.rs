@@ -213,4 +213,30 @@ mod search {
 
         std::fs::remove_dir_all(&root).ok();
     }
+
+    #[test]
+    fn frontmatter_description_and_tags_are_searchable() {
+        let (root, collection) = fixture_collection("frontmatter");
+        std::fs::write(
+            root.join("languages").join("described.md"),
+            "---\ndescription: \"Explains the quellmoot procedure\"\ntags: [tagzzz]\n---\n# Described\n\nBody text about rivers.\n",
+        )
+        .unwrap();
+        let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
+        let engine = SearchEngine::build(&index.documents).expect("index builds");
+
+        for query in ["quellmoot", "tagzzz"] {
+            let results = engine.search(&index.documents, query, None, None, 10);
+            assert_eq!(results.len(), 1, "{query} finds the page");
+            assert_eq!(index.documents[results[0].doc_index].path, "described.md");
+            // The excerpt falls back to the body's first paragraph.
+            assert!(
+                results[0].excerpt.contains("rivers"),
+                "{}",
+                results[0].excerpt
+            );
+        }
+
+        std::fs::remove_dir_all(&root).ok();
+    }
 }

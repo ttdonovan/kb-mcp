@@ -296,9 +296,11 @@ so `kb_core::init` only scans the collections and `kb` builds the index for
 several times the scan (5,000 pages: 0.5 s to scan, 3.1 s to index), which
 `kb get-document` and the other commands should not pay.
 
-- **Fields:** `title` and `body`, stemmed (`en_stem`) with positions for
-  phrase queries; `collection` and `path`, stored, map a hit back to its
-  document.
+- **Fields:** `title`, the frontmatter `description` and `tags`, and
+  `body`, stemmed (`en_stem`) with positions for phrase queries. A match
+  counts double in the title and one and a half times in the description
+  or tags, against the body. `collection` and `path`, stored, map a hit
+  back to its document.
 - **One result per document:** each document is one tantivy document, so
   a long page is indexed whole and ranks once.
 - **Filters:** `collection` and `scope` apply after ranking.
