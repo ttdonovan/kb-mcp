@@ -301,6 +301,10 @@ several times the scan (5,000 pages: 0.5 s to scan, 3.1 s to index), which
   counts double in the title and one and a half times in the description
   or tags, against the body. `collection` and `path`, stored, map a hit
   back to its document.
+- **Query:** words are ORed, so a page matching more of them ranks
+  higher and one missing word does not empty the results; `+word`,
+  `-word`, `AND`, `OR` and phrases follow tantivy's query syntax, and a
+  query that does not parse is read as plain words.
 - **One result per document:** each document is one tantivy document, so
   a long page is indexed whole and ranks once.
 - **Filters:** `collection` and `scope` apply after ranking.

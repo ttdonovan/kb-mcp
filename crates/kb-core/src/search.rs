@@ -189,7 +189,8 @@ impl Built {
         parser.set_field_boost(f.title, TITLE_BOOST);
         parser.set_field_boost(f.description, DESCRIPTION_BOOST);
         parser.set_field_boost(f.tags, TAGS_BOOST);
-        parser.set_conjunction_by_default();
+        // Words are ORed: a page matching more of them ranks higher, and one
+        // missing word no longer empties the results. `+word` requires one.
         // A stray operator or quote is read as text rather than failing the search.
         let (query, _) = parser.parse_query_lenient(query_str);
 

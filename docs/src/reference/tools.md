@@ -21,7 +21,7 @@ document's title, frontmatter `description` and `tags`, and body.
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| `query` | String | Yes | Search query (supports phrases and boolean operators) |
+| `query` | String | Yes | Search query. A page matches any of the words and ranks higher the more it matches. Supports phrases (`"exact match"`), `+word` to require a word, `-word` to exclude one, and `AND`, `OR` |
 | `collection` | String | No | Filter by collection name |
 | `scope` | String | No | Filter by section prefix |
 | `max_results` | Number | No | Maximum results (default: 10) |

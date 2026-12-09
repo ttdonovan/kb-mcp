@@ -239,4 +239,39 @@ mod search {
 
         std::fs::remove_dir_all(&root).ok();
     }
+
+    #[test]
+    fn a_page_matching_some_words_is_found_and_more_words_rank_higher() {
+        let (root, collection) = fixture_collection("any-word");
+        let dir = root.join("languages");
+        std::fs::write(
+            dir.join("falcon.md"),
+            "# Falcons\n\nThe falcon flies fast over the valley.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("valley.md"),
+            "# Valleys\n\nA valley between hills.\n",
+        )
+        .unwrap();
+        let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
+        let engine = SearchEngine::build(&index.documents).expect("index builds");
+        let paths = |query: &str| -> Vec<String> {
+            engine
+                .search(&index.documents, query, None, None, 10)
+                .iter()
+                .map(|r| index.documents[r.doc_index].path.clone())
+                .collect()
+        };
+
+        assert_eq!(paths("falcon nosuchword"), ["falcon.md"]);
+        assert_eq!(
+            paths("how do falcons fly").first().map(String::as_str),
+            Some("falcon.md")
+        );
+        assert_eq!(paths("falcon valley"), ["falcon.md", "valley.md"]);
+        assert_eq!(paths("+falcon valley"), ["falcon.md"], "+ requires a word");
+
+        std::fs::remove_dir_all(&root).ok();
+    }
 }
