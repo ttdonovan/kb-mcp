@@ -12,29 +12,13 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 
 /// Raw configuration as deserialized from `collections.ron`.
+///
+/// The fields `cache_dir` and `index_names`, which placed an on-disk index
+/// before the index moved into memory, are no longer read; a config that sets
+/// them still loads.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Config {
-    #[serde(default)]
-    pub cache_dir: Option<String>,
-    #[serde(default)]
-    pub index_names: IndexNames,
     pub collections: Vec<CollectionDef>,
-}
-
-/// How each collection's index files in `cache_dir` are named.
-///
-/// `Path` (default) is safe in a cache dir shared by many configs but leaves
-/// an orphaned index whenever the collections move. `Name` keeps one index per
-/// collection across moves (e.g. plugin updates), so it needs a cache dir
-/// dedicated to this config: another config with the same collection name
-/// would share, and keep rebuilding, the same file.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
-pub enum IndexNames {
-    /// `<hash of absolute collection path>-<name>.mv2`
-    #[default]
-    Path,
-    /// `<name>.mv2`
-    Name,
 }
 
 /// A collection definition from the RON config, with paths still relative.
@@ -63,7 +47,6 @@ pub struct SectionDef {
 /// Resolved config with absolute paths.
 #[derive(Debug)]
 pub struct ResolvedConfig {
-    pub cache_dir: PathBuf,
     pub collections: Vec<ResolvedCollection>,
 }
 
@@ -74,7 +57,6 @@ pub struct ResolvedCollection {
     pub description: String,
     pub writable: bool,
     pub sections: Vec<SectionDef>,
-    pub index_names: IndexNames,
     pub exclude: Exclude,
 }
 
@@ -134,11 +116,6 @@ impl Config {
     ///
     /// A collection's `exclude` pattern is not a valid glob.
     pub fn resolve(self, config_dir: &Path) -> Result<ResolvedConfig> {
-        let cache_dir = self
-            .cache_dir
-            .map_or_else(default_cache_dir, |s| config_dir.join(shellexpand(&s)));
-
-        let index_names = self.index_names;
         let collections = self
             .collections
             .into_iter()
@@ -153,16 +130,12 @@ impl Config {
                     description: c.description,
                     writable: c.writable,
                     sections: c.sections,
-                    index_names,
                     exclude,
                 })
             })
             .collect::<Result<_>>()?;
 
-        Ok(ResolvedConfig {
-            cache_dir,
-            collections,
-        })
+        Ok(ResolvedConfig { collections })
     }
 }
 
@@ -172,9 +145,6 @@ impl Config {
 /// 3. ./collections.ron
 /// 4. ~/.config/kb-mcp/collections.ron
 ///
-/// `KB_MCP_CACHE_DIR` overrides the file's `cache_dir`, so a launcher that cannot edit a shared
-/// config, such as a plugin, can still choose where the index goes.
-///
 /// # Errors
 ///
 /// No config file is found, the one found cannot be read or parsed as RON,
@@ -183,13 +153,8 @@ pub fn load_config(explicit_path: Option<&Path>) -> Result<ResolvedConfig> {
     let (config_path, config_dir) = find_config(explicit_path)?;
     let content = std::fs::read_to_string(&config_path)
         .with_context(|| format!("failed to read config: {}", config_path.display()))?;
-    let mut config: Config = ron::from_str(&content)
+    let config: Config = ron::from_str(&content)
         .with_context(|| format!("failed to parse: {}", config_path.display()))?;
-    if let Ok(dir) = std::env::var("KB_MCP_CACHE_DIR")
-        && !dir.is_empty()
-    {
-        config.cache_dir = Some(dir);
-    }
     config
         .resolve(&config_dir)
         .with_context(|| format!("invalid config: {}", config_path.display()))
@@ -243,52 +208,16 @@ fn find_config(explicit_path: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
     )
 }
 
-fn default_cache_dir() -> PathBuf {
-    dirs::cache_dir()
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join("kb-mcp")
-}
-
-/// Minimal `~` expansion — only handles `~/...` prefix. We avoid pulling in
-/// a full shellexpand crate for this single use case.
-fn shellexpand(s: &str) -> String {
-    if let Some(rest) = s.strip_prefix("~/")
-        && let Some(home) = dirs::home_dir()
-    {
-        return format!("{}/{rest}", home.display());
-    }
-    s.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn config(cache_dir: Option<&str>) -> Config {
-        Config {
-            cache_dir: cache_dir.map(str::to_string),
-            index_names: IndexNames::default(),
-            collections: vec![],
-        }
-    }
-
     #[test]
-    fn relative_cache_dir_resolves_against_the_config_file() {
-        let resolved = config(Some("index")).resolve(Path::new("/srv/kb")).unwrap();
-        assert_eq!(resolved.cache_dir, PathBuf::from("/srv/kb/index"));
-    }
-
-    #[test]
-    fn absolute_cache_dir_is_kept() {
-        let resolved = config(Some("/var/cache/kb"))
-            .resolve(Path::new("/srv/kb"))
-            .unwrap();
-        assert_eq!(resolved.cache_dir, PathBuf::from("/var/cache/kb"));
-    }
-
-    #[test]
-    fn missing_cache_dir_uses_the_default() {
-        let resolved = config(None).resolve(Path::new("/srv/kb")).unwrap();
-        assert_eq!(resolved.cache_dir, default_cache_dir());
+    fn a_config_with_the_old_index_fields_still_loads() {
+        let config: Config = ron::from_str(
+            r#"(cache_dir: "~/.cache/kb", index_names: Name, collections: [(name: "a", path: "a", description: "")])"#,
+        )
+        .unwrap();
+        assert_eq!(config.collections.len(), 1);
     }
 }

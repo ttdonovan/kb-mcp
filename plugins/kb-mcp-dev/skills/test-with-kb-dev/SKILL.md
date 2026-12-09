@@ -29,10 +29,9 @@ The `kb-dev` server is kb-mcp built from this checkout (`docs/src/development/pl
 
 ## Comparing two builds
 
-For an upgrade that should change nothing (a dependency, a refactor), also compare the old build with the new one over stdio: build the base branch in a `git worktree` under the scratchpad with its own `--target-dir`, send the same `initialize`, `tools/list` and `tools/call` messages to both binaries with `KB_MCP_CONFIG=collections.example.ron` and separate `KB_MCP_CACHE_DIR`s, parse each text result as JSON, and diff. Identical output is the evidence; remove the worktree afterwards.
+For an upgrade that should change nothing (a dependency, a refactor), also compare the old build with the new one over stdio: build the base branch in a `git worktree` under the scratchpad with its own `--target-dir`, send the same `initialize`, `tools/list` and `tools/call` messages to both binaries with `KB_MCP_CONFIG=collections.example.ron`, parse each text result as JSON, and diff. Identical output is the evidence; remove the worktree afterwards.
 
 ## Gotchas
 
-- The server's index is in `.ai/kb-dev/index/`; deleting it is safe and forces a full rebuild on the next start.
-- Hybrid search is not covered: `kb-dev` builds without the `hybrid` feature.
+- The server's index is in memory: reconnecting `kb-dev` rebuilds it.
 - Probe notes in `vault/` show up in `git status`; never leave one behind.

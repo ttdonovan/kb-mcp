@@ -16,21 +16,15 @@ kb-mcp bridges that gap. Point it at your markdown directories, and it
 exposes them as [MCP](https://modelcontextprotocol.io/) tools that any
 agent can query — no cloud services, no databases, no infrastructure.
 
-## Two Search Modes
+## Search
 
-kb-mcp ships with two search backends, chosen at build time:
-
-**BM25 keyword search** (default) — Fast, lightweight, zero dependencies
-beyond the binary. Powered by [Tantivy](https://github.com/quickwit-oss/tantivy).
-Ideal for exact keyword queries like "PostgreSQL connection pool" or "rate
-limit error".
-
-**Hybrid BM25 + vector search** (`--features hybrid`) — Adds semantic
-similarity via a local ONNX embedding model (BGE-small-en-v1.5). Conceptual
-queries like "how do agents share state?" now match documents titled "Shared
-Memory" that keyword search alone would miss. Results are fused with
-[Reciprocal Rank Fusion](https://ttdonovan.github.io/kb-mcp/usage/hybrid-search.html) — keyword precision isn't
-lost, it's augmented. Still fully local, no API keys.
+BM25 keyword search with stemming and phrases, powered by
+[Tantivy](https://github.com/quickwit-oss/tantivy) and held in memory: the
+index is built from your markdown when kb-mcp starts, so there is nothing
+to cache, sync or clear. Every word of every page is searchable. Ideal for
+keyword queries like "PostgreSQL connection pool" or "rate limit error".
+Fully local, no API keys. Semantic search was an opt-in build until 0.4; see
+the [roadmap](roadmap.md).
 
 ## Where kb-mcp Fits
 
@@ -40,7 +34,7 @@ cloud service, not a code search tool.
 
 | Need | kb-mcp | Alternatives |
 |------|--------|-------------|
-| Serve markdown docs to agents via MCP | Yes — BM25 or hybrid search, token-efficient briefings, write-back | obsidian-web-mcp (remote HTTP, ripgrep) |
+| Serve markdown docs to agents via MCP | Yes — BM25 search, token-efficient briefings, write-back | obsidian-web-mcp (remote HTTP, ripgrep) |
 | Agent working memory (session state, preferences) | No — use a dedicated memory system | hipocampus, hmem |
 | Cloud-hosted memory service | No — fully local, single binary | mengram |
 | Semantic code search | No — markdown only | mnemex |

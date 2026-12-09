@@ -163,9 +163,10 @@ frontmatter fields, and is not also listed under `missing_created`,
 
 ## reindex
 
-Rebuild the search index from all collections on disk. Use after editing
-documents mid-session. Note: search now auto-detects new files via directory
-mtime checks, so `reindex` is mainly needed after in-place content edits.
+Rescan every collection on disk and rebuild the in-memory search index.
+`search` already rebuilds it when a collection's directory has files added
+or removed, so `reindex` is needed after editing a file's content, or adding
+one in a subdirectory, mid-session.
 
 **Parameters:** None
 

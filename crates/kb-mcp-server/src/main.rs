@@ -40,14 +40,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ctx.index.sections.len()
     );
 
-    let server = KbMcpServer::new(
-        ctx.index,
-        ctx.search_engine,
-        ctx.collections,
-        ctx.cache_dir,
-        #[cfg(feature = "hybrid")]
-        ctx.embedder,
-    );
+    let server = KbMcpServer::new(ctx.index, ctx.search_engine, ctx.collections);
     let service = server.serve(stdio()).await?;
     service.waiting().await?;
 

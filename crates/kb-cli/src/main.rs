@@ -359,40 +359,15 @@ fn write(collections: &[ResolvedCollection], args: &WriteArgs) -> Result<(), Str
 }
 
 fn reindex(ctx: &AppContext) -> Result<(), String> {
+    // Each run builds the index afresh; this checks that every collection scans and indexes.
     let new_index = Index::build(&ctx.collections);
-
-    // Explicit reindex forces a full store rebuild — clearing each
-    // store and sidecar repairs state that incremental sync (which
-    // trusts the sidecar hashes) can never fix. Matches the MCP
-    // server's reindex tool.
-    let mut total_changes: usize = 0;
-    for collection in &ctx.collections {
-        kb_core::store::clear_collection_store(&ctx.cache_dir, collection)
-            .map_err(|e| format!("Failed to clear store for '{}': {}", collection.name, e))?;
-
-        let current_hashes = new_index
-            .content_hashes
-            .get(&collection.name)
-            .cloned()
-            .unwrap_or_default();
-
-        let (_, changes) = kb_core::store::sync_collection(
-            &ctx.cache_dir,
-            collection,
-            &current_hashes,
-            &new_index.documents,
-            #[cfg(feature = "hybrid")]
-            &ctx.embedder,
-        )
-        .map_err(|e| format!("Failed to sync collection '{}': {}", collection.name, e))?;
-        total_changes = total_changes.saturating_add(changes);
-    }
+    kb_core::search::SearchEngine::build(&new_index.documents)
+        .map_err(|e| format!("Failed to build the search index: {e:#}"))?;
 
     println!(
-        "Reindexed {} documents across {} sections ({} changes synced)",
+        "Reindexed {} documents across {} sections",
         new_index.documents.len(),
-        new_index.sections.len(),
-        total_changes
+        new_index.sections.len()
     );
     Ok(())
 }

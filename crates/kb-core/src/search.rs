@@ -1,30 +1,30 @@
-//! Full-text search via memvid-core.
+//! Full-text search: a BM25 index over every collection, held in memory.
 //!
-//! Each collection has its own `.mv2` file with an embedded Tantivy index.
-//! Search queries fan out across collections (unless filtered), results are
-//! merged by score and deduplicated by URI (one result per document, highest-
-//! scoring chunk wins).
-//!
-//! When the `hybrid` feature is enabled, search uses `Memvid::ask()` with
-//! RRF fusion of BM25 + vector results. Otherwise, BM25-only via `search()`.
+//! The index is built from the parsed documents with tantivy and rebuilt
+//! whenever they change. Markdown collections are small enough that a rebuild
+//! is quick, so there is no index on disk to keep in step with the files, and
+//! a changed or removed document can never be found by its old text.
 
-use std::collections::HashMap;
-use std::fs::Metadata;
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
+use std::time::SystemTime;
 
-use memvid_core::Memvid;
+use anyhow::{Context, Result};
+use tantivy::collector::TopDocs;
+use tantivy::query::QueryParser;
+use tantivy::schema::{
+    Field, IndexRecordOption, STORED, STRING, Schema, TextFieldIndexing, TextOptions, Value,
+};
+use tantivy::snippet::SnippetGenerator;
+use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument, doc};
 
-use crate::store;
 use crate::types::Document;
 
-/// Holds per-collection Memvid handles behind a Mutex.
-/// Both `search()` and `ask()` require `&mut self`, so Mutex is required.
-pub struct SearchEngine {
-    stores: Mutex<HashMap<String, Memvid>>,
-    #[cfg(feature = "hybrid")]
-    embedder: std::sync::Arc<memvid_core::LocalTextEmbedder>,
-}
+/// The writer's memory budget: tantivy's minimum for one thread, which is
+/// plenty for a markdown collection.
+const WRITER_MEMORY_BYTES: usize = 15_000_000;
+
+/// Longest excerpt, in characters, taken around the best match in a body.
+const EXCERPT_CHARS: usize = 300;
 
 pub struct SearchResult {
     pub doc_index: usize,
@@ -32,80 +32,65 @@ pub struct SearchResult {
     pub excerpt: String,
 }
 
-/// Adapter: memvid's `ask()` needs `VecEmbedder` trait, but `LocalTextEmbedder`
-/// implements `EmbeddingProvider`. This bridges the two.
-#[cfg(feature = "hybrid")]
-struct EmbedderAdapter<'a> {
-    inner: &'a memvid_core::LocalTextEmbedder,
+/// The search index, swapped whole on rebuild so a search always sees one
+/// consistent build.
+pub struct SearchEngine {
+    built: RwLock<Built>,
 }
 
-#[cfg(feature = "hybrid")]
-impl memvid_core::VecEmbedder for EmbedderAdapter<'_> {
-    fn embed_query(&self, text: &str) -> memvid_core::Result<Vec<f32>> {
-        use memvid_core::EmbeddingProvider;
-        self.inner.embed_text(text)
-    }
+struct Built {
+    index: Index,
+    reader: IndexReader,
+    fields: Fields,
+    /// When this build started; a collection changed after it is stale.
+    at: SystemTime,
+}
 
-    fn embedding_dimension(&self) -> usize {
-        // u32 always fits in usize on the 32- and 64-bit targets kb-mcp builds for.
-        usize::try_from(self.inner.model_info().dims).unwrap_or(usize::MAX)
-    }
+#[derive(Clone, Copy)]
+struct Fields {
+    collection: Field,
+    path: Field,
+    title: Field,
+    body: Field,
 }
 
 impl SearchEngine {
-    /// Create from a map of `collection_name` → Memvid handle.
-    #[must_use]
-    pub const fn new(
-        stores: HashMap<String, Memvid>,
-        #[cfg(feature = "hybrid")] embedder: std::sync::Arc<memvid_core::LocalTextEmbedder>,
-    ) -> Self {
-        Self {
-            stores: Mutex::new(stores),
-            #[cfg(feature = "hybrid")]
-            embedder,
-        }
-    }
-
-    /// The stores, even if a thread panicked while holding the lock: the map
-    /// only holds handles, each replaced whole, so it is never left half-updated.
-    fn stores(&self) -> MutexGuard<'_, HashMap<String, Memvid>> {
-        self.stores.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Replace the Memvid handle for a single collection (after `kb_write` or reindex).
-    pub fn replace_store(&self, collection_name: &str, mem: Memvid) {
-        self.stores().insert(collection_name.to_string(), mem);
-    }
-
-    /// Replace all stores (after full reindex).
-    pub fn replace_all_stores(&self, new_stores: HashMap<String, Memvid>) {
-        *self.stores() = new_stores;
-    }
-
-    /// Whether the collection's `.mv2` at `mv2` is no longer the file our handle
-    /// has open, i.e. another process synced and renamed a new store over it.
+    /// Index `documents`.
     ///
-    /// Compares the held file with the path instead of the shared `.hashes`
-    /// sidecar, whose mtime the other process has already bumped. Returns
-    /// false when no handle is held or either side can't be stat'ed.
-    pub fn store_replaced(&self, collection_name: &str, mv2: &Path) -> bool {
-        // The guard is a temporary, released at the end of this statement.
-        let Some(held) = self.stores().get(collection_name).map(|mem| {
-            mem.lock_handle()
-                .clone_handle()
-                .and_then(|f| Ok(f.metadata()?))
-                .ok()
-        }) else {
-            return false;
-        };
-        match (held, std::fs::metadata(mv2).ok()) {
-            (Some(held), Some(on_disk)) => !same_file(&held, &on_disk),
-            _ => false,
-        }
+    /// # Errors
+    ///
+    /// tantivy cannot create the index or add a document to it.
+    pub fn build(documents: &[Document]) -> Result<Self> {
+        Ok(Self {
+            built: RwLock::new(Built::new(documents)?),
+        })
     }
 
-    /// Search across collections. When hybrid feature is enabled, uses RRF
-    /// fusion of BM25 + vector results via `ask()`. Otherwise BM25-only.
+    /// Replace the index with one built from `documents`.
+    ///
+    /// # Errors
+    ///
+    /// The new index cannot be built; the old one is kept.
+    pub fn rebuild(&self, documents: &[Document]) -> Result<()> {
+        let built = Built::new(documents)?;
+        *self.built.write().unwrap_or_else(PoisonError::into_inner) = built;
+        Ok(())
+    }
+
+    /// When the current index started to be built.
+    pub fn built_at(&self) -> SystemTime {
+        self.read().at
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, Built> {
+        self.built.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Search for `query_str`, best first, at most `max_results` documents.
+    ///
+    /// `documents` must be the list the index was built from, or a later
+    /// rebuild of it: hits are matched to it by collection and path, and a hit
+    /// with no match is dropped.
     pub fn search(
         &self,
         documents: &[Document],
@@ -114,176 +99,130 @@ impl SearchEngine {
         scope: Option<&str>,
         max_results: usize,
     ) -> Vec<SearchResult> {
-        if query_str.trim().is_empty() {
+        if query_str.trim().is_empty() || max_results == 0 {
             return vec![];
         }
+        let found = self
+            .read()
+            .search(documents, query_str, collection, scope, max_results);
+        found.unwrap_or_else(|e| {
+            tracing::warn!("search for {query_str:?} failed: {e:#}");
+            vec![]
+        })
+    }
+}
 
-        // Over-fetch for dedup and the scope filter.
-        let top_k = max_results.saturating_mul(3);
-        let all_hits = self.collect_hits(query_str, collection, top_k);
-        rank_hits(all_hits, documents, scope, max_results)
+impl Built {
+    fn new(documents: &[Document]) -> Result<Self> {
+        let at = SystemTime::now();
+        let mut schema = Schema::builder();
+        // Stemmed, with positions for phrase queries.
+        let text = TextOptions::default().set_indexing_options(
+            TextFieldIndexing::default()
+                .set_tokenizer("en_stem")
+                .set_index_option(IndexRecordOption::WithFreqsAndPositions),
+        );
+        let fields = Fields {
+            collection: schema.add_text_field("collection", STRING | STORED),
+            path: schema.add_text_field("path", STRING | STORED),
+            title: schema.add_text_field("title", text.clone()),
+            body: schema.add_text_field("body", text | STORED),
+        };
+        let index = Index::create_in_ram(schema.build());
+
+        let mut writer: IndexWriter = index
+            .writer_with_num_threads(1, WRITER_MEMORY_BYTES)
+            .context("failed to create the index writer")?;
+        for d in documents {
+            writer
+                .add_document(doc!(
+                    fields.collection => d.collection.as_str(),
+                    fields.path => d.path.as_str(),
+                    fields.title => d.title.as_str(),
+                    fields.body => d.body.as_str(),
+                ))
+                .with_context(|| format!("failed to index {}/{}", d.collection, d.path))?;
+        }
+        writer.commit().context("failed to commit the index")?;
+
+        let reader = index
+            .reader_builder()
+            .reload_policy(ReloadPolicy::Manual)
+            .try_into()
+            .context("failed to open the index")?;
+        Ok(Self {
+            index,
+            reader,
+            fields,
+            at,
+        })
     }
 
-    /// Run the query against each selected store, holding the lock only for this.
-    fn collect_hits(&self, query_str: &str, collection: Option<&str>, top_k: usize) -> Vec<Hit> {
-        let mut stores = self.stores();
+    fn search(
+        &self,
+        documents: &[Document],
+        query_str: &str,
+        collection: Option<&str>,
+        scope: Option<&str>,
+        max_results: usize,
+    ) -> Result<Vec<SearchResult>> {
+        let f = self.fields;
+        let mut parser = QueryParser::for_index(&self.index, vec![f.title, f.body]);
+        parser.set_conjunction_by_default();
+        // A stray operator or quote is read as text rather than failing the search.
+        let (query, _) = parser.parse_query_lenient(query_str);
 
-        // (collection_name, uri, score, snippet)
-        let mut all_hits: Vec<Hit> = Vec::new();
+        let searcher = self.reader.searcher();
+        // Filters apply after ranking, so rank every document; collections are small.
+        let limit = usize::try_from(searcher.num_docs()).unwrap_or(usize::MAX);
+        if limit == 0 {
+            return Ok(vec![]);
+        }
+        let hits = searcher.search(&query, &TopDocs::with_limit(limit).order_by_score())?;
+        let mut snippets = SnippetGenerator::create(&searcher, &*query, f.body)?;
+        snippets.set_max_num_chars(EXCERPT_CHARS);
 
-        let collection_names: Vec<String> = collection.map_or_else(
-            || stores.keys().cloned().collect(),
-            |coll| vec![coll.to_string()],
-        );
-
-        for coll_name in &collection_names {
-            let Some(mem) = stores.get_mut(coll_name) else {
+        let mut results = Vec::new();
+        for (score, address) in hits {
+            let stored: TantivyDocument = searcher.doc(address)?;
+            let text = |field| stored.get_first(field).and_then(|v| v.as_str());
+            let (Some(coll), Some(path)) = (text(f.collection), text(f.path)) else {
                 continue;
             };
-
-            #[cfg(feature = "hybrid")]
-            {
-                let adapter = EmbedderAdapter {
-                    inner: &self.embedder,
-                };
-                let request = memvid_core::AskRequest {
-                    question: query_str.to_string(),
-                    top_k,
-                    snippet_chars: 300,
-                    mode: memvid_core::AskMode::Hybrid,
-                    context_only: true, // we only want retrieval, not LLM synthesis
-                    uri: None,
-                    scope: None,
-                    cursor: None,
-                    start: None,
-                    end: None,
-                    as_of_frame: None,
-                    as_of_ts: None,
-                    adaptive: None,
-                    acl_context: None,
-                    acl_enforcement_mode: memvid_core::AclEnforcementMode::Audit,
-                };
-
-                if let Ok(response) = mem.ask(request, Some(&adapter)) {
-                    for hit in response.retrieval.hits {
-                        let score = hit.score.unwrap_or(0.0);
-                        let snippet = hit.text.clone();
-                        all_hits.push((coll_name.clone(), hit.uri.clone(), score, snippet));
-                    }
-                }
+            if collection.is_some_and(|c| c != coll) {
+                continue;
+            }
+            let Some((doc_index, doc)) = documents
+                .iter()
+                .enumerate()
+                .find(|(_, d)| d.collection == coll && d.path == path)
+            else {
+                continue;
+            };
+            if scope.is_some_and(|s| !doc.section.starts_with(s)) {
+                continue;
             }
 
-            #[cfg(not(feature = "hybrid"))]
-            {
-                let request = memvid_core::SearchRequest {
-                    query: query_str.to_string(),
-                    top_k,
-                    snippet_chars: 300,
-                    uri: None,
-                    scope: None,
-                    cursor: None,
-                    as_of_frame: None,
-                    as_of_ts: None,
-                    no_sketch: false,
-                    acl_context: None,
-                    acl_enforcement_mode: memvid_core::AclEnforcementMode::Audit,
-                };
-
-                if let Ok(response) = mem.search(request) {
-                    for hit in response.hits {
-                        let score = hit.score.unwrap_or(0.0);
-                        let snippet = hit.text.clone();
-                        all_hits.push((coll_name.clone(), hit.uri.clone(), score, snippet));
-                    }
-                }
+            let fragment = snippets
+                .snippet_from_doc(&stored)
+                .fragment()
+                .trim()
+                .to_string();
+            // A match in the title alone has no fragment of the body.
+            let excerpt = if fragment.is_empty() {
+                crate::format::extract_summary(&doc.body)
+            } else {
+                fragment
+            };
+            results.push(SearchResult {
+                doc_index,
+                score: f64::from(score),
+                excerpt,
+            });
+            if results.len() >= max_results {
+                break;
             }
         }
-
-        drop(stores);
-
-        all_hits
+        Ok(results)
     }
-}
-
-/// (collection name, uri, score, snippet) of one chunk a store returned.
-type Hit = (String, String, f32, String);
-
-/// Keep the best chunk per document, rank by score, map to indexed documents
-/// and apply the scope filter.
-fn rank_hits(
-    all_hits: Vec<Hit>,
-    documents: &[Document],
-    scope: Option<&str>,
-    max_results: usize,
-) -> Vec<SearchResult> {
-    // Deduplicate by URI — keep highest-scoring chunk per document
-    let mut best_by_uri: HashMap<String, (String, f32, String)> = HashMap::new();
-    for (coll, uri, score, snippet) in all_hits {
-        let entry = best_by_uri
-            .entry(uri.clone())
-            .or_insert_with(|| (coll.clone(), score, snippet.clone()));
-        if score > entry.1 {
-            *entry = (coll, score, snippet);
-        }
-    }
-
-    // Sort by score descending
-    let mut ranked: Vec<Hit> = best_by_uri
-        .into_iter()
-        .map(|(uri, (coll, score, snippet))| (coll, uri, score, snippet))
-        .collect();
-    ranked.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
-
-    // Map back to document index + apply scope filter
-    let mut results = Vec::new();
-    for (_, uri, score, snippet) in ranked {
-        let Some((coll_name, rel_path)) = store::parse_uri(&uri) else {
-            continue;
-        };
-        let Some((doc_index, doc)) = documents
-            .iter()
-            .enumerate()
-            .find(|(_, d)| d.collection == coll_name && d.path == rel_path)
-        else {
-            continue;
-        };
-
-        if let Some(scope) = scope
-            && !doc.section.starts_with(scope)
-        {
-            continue;
-        }
-
-        // Prefer memvid's snippet (relevant chunk), fall back to first paragraph
-        let excerpt = if snippet.is_empty() {
-            crate::format::extract_summary(&doc.body)
-        } else {
-            snippet
-        };
-
-        results.push(SearchResult {
-            doc_index,
-            score: f64::from(score),
-            excerpt,
-        });
-
-        if results.len() >= max_results {
-            break;
-        }
-    }
-
-    results
-}
-
-/// Stores are replaced by rename, never modified in place, so a new inode
-/// means a new store. Non-unix falls back to size + mtime.
-#[cfg(unix)]
-fn same_file(a: &Metadata, b: &Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    a.dev() == b.dev() && a.ino() == b.ino()
-}
-
-#[cfg(not(unix))]
-fn same_file(a: &Metadata, b: &Metadata) -> bool {
-    a.len() == b.len() && a.modified().ok() == b.modified().ok()
 }

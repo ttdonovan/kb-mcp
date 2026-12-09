@@ -23,8 +23,7 @@ kb-mcp/
 │   │       ├── types.rs             # Document, Section
 │   │       ├── config.rs            # RON config loading + resolution chain
 │   │       ├── index.rs             # Document scanning, frontmatter parsing
-│   │       ├── store.rs             # .mv2 lifecycle, content hashing, sync
-│   │       ├── search.rs            # Tantivy BM25 search engine
+│   │       ├── search.rs            # Tantivy BM25 search engine, in memory
 │   │       ├── format.rs            # JSON output formatting (shared contract)
 │   │       ├── query.rs             # matches_query() for frontmatter filtering
 │   │       └── write.rs             # slugify_title(), find_available_path()
@@ -124,7 +123,7 @@ just check        # cargo check --workspace
 just clippy       # cargo clippy --workspace
 just test         # cargo test --workspace
 just fmt          # cargo fmt --all
-just ci           # CI gate (scripts/ci/check.sh): fmt, clippy -D warnings (BM25 + hybrid), tests, audit, crate age
+just ci           # CI gate (scripts/ci/check.sh): fmt, clippy -D warnings, tests, audit, crate age
 just install      # Install both kb and kb-mcp binaries
 just install-cli  # Install kb CLI only
 just install-server # Install kb-mcp server only

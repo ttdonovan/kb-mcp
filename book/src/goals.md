@@ -60,9 +60,8 @@ file formats.
 rename, move, or delete existing documents. Vault management stays in the
 editor (Obsidian, VS Code, etc.).
 
-**Not a vector database.** Hybrid search adds vector similarity, but the primary
-interface is BM25 keyword search. Vector similarity augments it — it doesn't
-replace it.
+**Not a vector database.** The interface is BM25 keyword search. If vector
+similarity returns, it will augment keyword search, not replace it.
 
 **Not a multi-user system.** kb-mcp serves one agent session at a time
 (stdio is 1:1). HTTP mode may support multiple clients but there's no

@@ -1,9 +1,6 @@
 //! Drives the real `kb-mcp` binary over stdio, as an MCP client does, so an rmcp upgrade that
 //! changes the handshake, the tool list or the tool output fails here (issue #12).
-//!
-//! BM25 build only: a hybrid build needs a local embedding model.
 
-#![cfg(not(feature = "hybrid"))]
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,

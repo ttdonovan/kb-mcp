@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use kb_core::config::{IndexNames, ResolvedCollection};
+use kb_core::config::ResolvedCollection;
 use kb_core::index::Index;
 
 /// `docs/fleets/mining.md` and `guide/fleets/mining.md`, both `# Mining`.
@@ -31,7 +31,6 @@ fn fixture(test_name: &str) -> (PathBuf, Vec<ResolvedCollection>) {
             description: name.to_string(),
             writable: false,
             sections: vec![],
-            index_names: IndexNames::Path,
             exclude: kb_core::config::Exclude::default(),
         }
     };
@@ -106,30 +105,13 @@ fn repeated_title_in_one_collection_asks_for_the_path() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-#[cfg(not(feature = "hybrid"))]
 #[test]
 fn search_reports_each_hit_under_its_own_collection() {
-    use std::collections::HashMap;
-
     use kb_core::search::SearchEngine;
-    use kb_core::store;
 
     let (root, collections) = fixture("search");
-    let cache_dir = root.join("cache");
     let index = Index::build(&collections);
-
-    let mut stores = HashMap::new();
-    for collection in &collections {
-        let hashes = index
-            .content_hashes
-            .get(&collection.name)
-            .cloned()
-            .unwrap_or_default();
-        let (mem, _) =
-            store::sync_collection(&cache_dir, collection, &hashes, &index.documents).unwrap();
-        stores.insert(collection.name.clone(), mem);
-    }
-    let engine = SearchEngine::new(stores);
+    let engine = SearchEngine::build(&index.documents).unwrap();
 
     let results = engine.search(&index.documents, "mining", None, None, 10);
     let mut found: Vec<(&str, &str)> = results

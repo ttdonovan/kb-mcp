@@ -45,4 +45,4 @@ A typical agent session:
 3. Call `kb_context` on promising results to scan frontmatter + summary
 4. Call `get_document` only on documents worth reading in full
 5. Call `kb_write` to capture new knowledge (writable collections only)
-6. Call `reindex` after creating new files mid-session
+6. Call `reindex` after editing a file mid-session

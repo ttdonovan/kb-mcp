@@ -12,7 +12,7 @@ fits, what patterns to adopt, and where to differentiate.
 
 | Project | Type | Language | Search | MCP | Write | Local/Cloud |
 |---------|------|----------|--------|-----|-------|-------------|
-| **kb-mcp** | Knowledge base server | Rust | BM25 + vector hybrid | stdio | Yes | Local |
+| **kb-mcp** | Knowledge base server | Rust | BM25 | stdio | Yes | Local |
 | [hipocampus](hipocampus.md) | Agent memory harness | JavaScript | BM25 + vector (qmd) | No | Yes | Local |
 | [obsidian-web-mcp](obsidian-web-mcp.md) | Remote vault access | Python | ripgrep full-text | HTTP | Yes | Remote |
 | [mengram](mengram.md) | Cloud memory service | Python + JS | Semantic (cloud) | Yes | Yes | Cloud |

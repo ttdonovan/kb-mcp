@@ -32,7 +32,7 @@ test:
 fmt:
     @cargo fmt --all
 
-# The CI gate: fmt, clippy (BM25 + hybrid), tests, shellcheck, cargo audit, crate age
+# The CI gate: fmt, clippy, tests, shellcheck, cargo audit, crate age
 ci:
     @scripts/ci/check.sh
 
@@ -92,13 +92,9 @@ search query:
 # Agent
 # =============================================================================
 
-# Build researcher container image (BM25 only)
+# Build researcher container image
 agent-build:
     @docker compose --profile dev build
-
-# Build researcher container with hybrid search (BM25 + vector)
-agent-build-hybrid:
-    @docker compose --profile dev build --build-arg KB_MCP_FEATURES=hybrid
 
 # Interactive research session
 agent-research:

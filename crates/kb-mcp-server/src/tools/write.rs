@@ -148,26 +148,12 @@ impl KbMcpServer {
         }
 
         let new_index = kb_core::index::Index::build(&self.collections);
-
-        let current_hashes = new_index
-            .content_hashes
-            .get(&params.collection)
-            .cloned()
-            .unwrap_or_default();
-
-        if let Ok((mem, _)) = kb_core::store::sync_collection(
-            &self.cache_dir,
-            collection,
-            &current_hashes,
-            &new_index.documents,
-            #[cfg(feature = "hybrid")]
-            &self.embedder,
-        ) {
-            self.search_engine.replace_store(&params.collection, mem);
-        }
-
         {
             let mut index = self.index.write().await;
+            // The note is written either way; if the index fails, a later reindex finds it.
+            if let Err(e) = self.search_engine.rebuild(&new_index.documents) {
+                tracing::warn!("kb_write: failed to rebuild the search index: {e:#}");
+            }
             *index = new_index;
         }
 

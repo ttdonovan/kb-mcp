@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use kb_core::config::{Exclude, IndexNames, ResolvedCollection};
+use kb_core::config::{Exclude, ResolvedCollection};
 use kb_core::write::{file_name, find_available_path, target_dir, write_new};
 
 /// A writable collection `notes` inside `root`, with `root/outside/` beside it.
@@ -25,7 +25,6 @@ fn fixture(test_name: &str) -> (PathBuf, ResolvedCollection) {
         description: "Notes".to_string(),
         writable: true,
         sections: vec![],
-        index_names: IndexNames::Path,
         exclude: Exclude::default(),
     };
     (root, collection)

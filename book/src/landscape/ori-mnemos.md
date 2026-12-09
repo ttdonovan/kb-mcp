@@ -56,8 +56,8 @@ All local — markdown + SQLite, no cloud dependencies.
 |--------|-----------|--------|
 | **Primary use** | Agentic memory with learning | Curated knowledge base retrieval |
 | **Language** | TypeScript | Rust |
-| **Storage** | Markdown + SQLite | Markdown + memvid-core .mv2 |
-| **Search** | 4-signal RRF (semantic + BM25 + PageRank + warmth) | BM25 + optional vector (memvid-core) |
+| **Storage** | Markdown + SQLite | Markdown, indexed in memory |
+| **Search** | 4-signal RRF (semantic + BM25 + PageRank + warmth) | BM25 (Tantivy) |
 | **Learning** | 3 layers (Q-value, co-occurrence, stage meta) | None — static index |
 | **Graph** | Wiki-links + learned edges + PageRank | Section hierarchy only |
 | **Identity** | Goals, methodology, reminders, daily context | Not supported |

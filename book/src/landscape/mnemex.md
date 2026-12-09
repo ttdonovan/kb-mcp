@@ -35,14 +35,14 @@ over MCP. It's code search, not document search.
 |--------|--------|--------|
 | **Domain** | Code search | Document/knowledge search |
 | **Parsing** | Tree-sitter (code-aware chunks) | Markdown (frontmatter + heading structure) |
-| **Hybrid search** | BM25 + vector (LanceDB) | BM25 + vector (memvid-core) |
-| **Embeddings** | OpenRouter / Ollama / custom | Local ONNX (BGE-small-en-v1.5) |
+| **Search** | BM25 + vector (LanceDB) | BM25 (Tantivy) |
+| **Embeddings** | OpenRouter / Ollama / custom | None |
 | **Write-back** | No (read-only) | Yes (kb_write) |
-| **Auto-reindex** | Yes (on search) | No (manual reindex or startup sync) |
+| **Auto-reindex** | Yes (on search) | Partly (files added or removed, on search); an edit needs `reindex` |
 | **Unique feature** | Symbol graph + PageRank | Token-efficient kb_context |
 
-**Relationship:** Different domains (code vs knowledge). Both use hybrid
-BM25 + vector search but with different backends and parsing strategies.
+**Relationship:** Different domains (code vs knowledge). Both rank with
+BM25; mnemex adds vector search, with different parsing strategies.
 
 ## Patterns Worth Adopting
 

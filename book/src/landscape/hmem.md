@@ -35,9 +35,9 @@ saves tokens by giving agents awareness without loading everything.
 | Aspect | hmem | kb-mcp |
 |--------|------|--------|
 | **Data model** | Hierarchical tree in SQLite | Flat markdown collections |
-| **Search** | Tree traversal by ID (no ranking) | BM25 ranked + optional vector |
+| **Search** | Tree traversal by ID (no ranking) | BM25 ranked |
 | **Token efficiency** | 5 detail levels, load only what's needed | kb_context (frontmatter + summary) |
-| **Storage** | SQLite per agent | memvid-core .mv2 per collection |
+| **Storage** | SQLite per agent | Markdown files, indexed in memory |
 | **Write pattern** | write/update/append memories | kb_write creates markdown files |
 | **Maintenance** | Curator agent, Fibonacci decay, access promotion | Manual or researcher agent |
 

@@ -40,9 +40,6 @@ kb-mcp finds its config by `--config`, then `KB_MCP_CONFIG`, then `./collections
 
 ## Gotchas
 
-- The index lives in `cache_dir` (default `kb-mcp` in the user's cache folder, such as `~/.cache/kb-mcp` on Linux or `~/Library/Caches/kb-mcp` on macOS; `KB_MCP_CACHE_DIR` overrides it). Deleting it is safe: kb-mcp rebuilds it on the next start.
-- By default an index file is named by a hash of the collection's absolute path, so a moved project builds a new index. `index_names: Name` keeps the name stable, but then `cache_dir` must belong to this config alone.
-- Several servers can share a cache dir; one that finds another's index replaced reopens it.
+- The search index is in memory, built at start: nothing to clear. `search` picks up files added or removed at a collection's top level; after editing a file mid-session, call `reindex`. Since 0.4, `cache_dir`, `index_names` and `KB_MCP_CACHE_DIR` are ignored, and an old index folder can be deleted.
 - Frontmatter is YAML: quote a value that contains `: ` (`title: "Setup: first steps"`), or the whole block is ignored. `kb_health` lists such documents under `malformed_frontmatter`.
 - `collections.ron` is often gitignored, as it holds local paths; commit an example beside it.
-- Semantic search needs a build with the `hybrid` feature and a local model; the release binaries are BM25 only. See https://ttdonovan.github.io/kb-mcp/usage/hybrid-search.html

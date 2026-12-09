@@ -42,12 +42,13 @@ provides token-efficient previews before full retrieval.
 
 ### RAG Pattern (Ch 14)
 
-kb-mcp implements the core RAG pipeline the book describes:
+kb-mcp implements the retrieval half of the RAG pipeline the book describes:
 
-1. **Chunking** — smart markdown chunking via memvid-core
-2. **Embeddings** — optional BGE-small-en-v1.5 via hybrid feature
-3. **Vector storage** — persistent .mv2 files
-4. **Retrieval** — BM25 + semantic search with RRF fusion
+1. **Indexing** — each markdown page indexed whole, in memory (Tantivy)
+2. **Retrieval** — BM25 ranking with stemming, one result per page, with
+   an excerpt around the best match
+
+It has no embeddings or vector storage.
 
 The book's "Agentic RAG" pattern — where an agent reasons about
 retrieval quality — maps to how agents use kb-mcp's progressive
