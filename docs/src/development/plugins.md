@@ -40,6 +40,8 @@ An eval run loads only the MCP servers its plugin declares, and this plugin decl
 
 The recipe pins the agent to Sonnet and the judge to Haiku, caps a run at $10, and writes `target/evals/<UTC time>-<arm>/`, with `report.html`. Its arguments pass through, so `just eval --case answer-from-kb --runs 1` runs one case once. Skills an MCP server serves are not loaded in headless runs, so this suite can measure only a skill the plugin itself ships.
 
+`evals/kb-mcp/baseline.tsv` keeps the last measurement of each case and arm (`with-skill` or `without-skill`), so a change's "before" can be read from it rather than run again. Each row has the case, the arm, runs, runs passed, mean score, each grader's pass count, the cost in US dollars, the commit whose files were measured, the agent and judge models, the Claude Code version and the date. `just eval-baseline <run-dir> [commit]` writes the rows of a finished run, replacing their old rows and keeping the rest; with no commit it takes `HEAD`, and refuses when `plugins/kb-mcp/`, `crates/`, `evals/kb-mcp/_fixture/` or `scripts/evals/` has uncommitted changes. `just eval-compare <run-dir> [base]` prints each case's row beside the run's and flags a row as stale when those files or the case changed since its commit, or the models or Claude Code version differ. A pull request that changes the skill quotes the comparison and writes its "after" with `just eval-baseline`.
+
 ## The kb-mcp-dev plugin
 
 | Skill | Use it to |

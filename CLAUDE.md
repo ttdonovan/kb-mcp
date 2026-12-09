@@ -138,6 +138,7 @@ just book         # Build the product book (book/); also `just book check`
 just claude       # Claude Code with the kb-mcp-dev plugin loaded
 just plugin-validate # Validate the plugin marketplace and both plugins
 just eval         # The kb-mcp plugin's evals (spends API tokens; ask first); --without-skill for the baseline
+just eval-baseline <run> # Record a run's rows in evals/kb-mcp/baseline.tsv; just eval-compare <run> compares one
 ```
 
 ## Verification

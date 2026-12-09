@@ -46,6 +46,7 @@ done
 
 out="$root/target/evals/$(date -u +%Y%m%dT%H%M%SZ)-$arm"
 mkdir -p "$out"
+echo "$arm" >"$out/arm"
 PATH="$tmp/bin:$PATH" claude plugin eval "$plugin" --trust-plugin --scaffold --mocks off --ablation none \
     --allow-tools Write Bash 'mcp__plugin_kb-mcp_kb__*' \
     --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --no-publish --max-cost-usd 10 --threshold 0 \
