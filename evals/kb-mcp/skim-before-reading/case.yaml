@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: skim-before-reading
+description: Asked which handbook pages cover incident response, with a line on each; the reply lists the three that do, read through kb_context rather than whole documents.
+tags: [usage]
+context:
+  scaffold_script: seed.sh

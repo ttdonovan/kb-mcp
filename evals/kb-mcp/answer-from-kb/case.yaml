@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: answer-from-kb
+description: A question whose answer is one sentence deep in one handbook page; the reply gives it and names the page, found through kb-mcp's search.
+tags: [usage]
+context:
+  scaffold_script: seed.sh

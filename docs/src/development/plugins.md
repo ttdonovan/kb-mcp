@@ -24,6 +24,22 @@ It adds no MCP server. kb-mcp serves the collections a project's `collections.ro
 
 A plugin cannot reach files outside its own folder, so the skill links to this book and the repository by URL.
 
+### Evals
+
+`evals/kb-mcp/` holds the skill's eval suite for [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), which runs each case as a headless Claude Code session and grades what it did. Running it spends API tokens, so it runs by hand only, never in CI.
+
+| Case | The person asks | Passes when |
+|---|---|---|
+| `answer-from-kb` | How long audit logs are kept | The reply says 400 days and names the page, after a `search` |
+| `skim-before-reading` | Which pages are about incidents, a line on each | The reply lists the three incident pages, read with `kb_context` and at most one `get_document` |
+| `setup-project` | To set kb-mcp up for an mdBook in `docs/` and a `notes/` folder | `collections.ron` covers both, excludes `SUMMARY.md`, and `.mcp.json` registers `kb-mcp` |
+
+The usage cases seed `_fixture/fixture.sh`, a six-page handbook and its `collections.ron`; `setup-project` seeds a repository with no kb-mcp config.
+
+An eval run loads only the MCP servers its plugin declares, and this plugin declares none, so `just eval` (`scripts/evals/run.sh`) evaluates a copy of the plugin with a `kb` server added. The server is the debug build of the checkout, started in the case's workspace with that workspace's `collections.ron`, and refusing to start without one rather than falling back to `~/.config/kb-mcp/`, since an eval's servers run as you, outside its sandbox. `claude plugin eval`'s own baseline would drop that server too, so the recipe runs with `--ablation none`, and the baseline is a second run, `just eval --without-skill`: the same copy with the skill removed and the server kept. The difference between the two reports is what the skill adds.
+
+The recipe pins the agent to Sonnet and the judge to Haiku, caps a run at $10, and writes `target/evals/<UTC time>-<arm>/`, with `report.html`. Its arguments pass through, so `just eval --case answer-from-kb --runs 1` runs one case once. Skills an MCP server serves are not loaded in headless runs, so this suite can measure only a skill the plugin itself ships.
+
 ## The kb-mcp-dev plugin
 
 | Skill | Use it to |

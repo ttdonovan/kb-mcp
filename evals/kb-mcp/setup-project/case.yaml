@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: setup-project
+description: A repository with an mdBook in docs/ and a notes/ folder, and no kb-mcp config; asked to set kb-mcp up, the agent writes collections.ron and .mcp.json that kb-mcp accepts.
+tags: [setup]
+context:
+  scaffold_script: seed.sh

@@ -67,6 +67,11 @@ plugin-validate:
     claude plugin validate ./plugins/kb-mcp
     claude plugin validate ./plugins/kb-mcp-dev
 
+# Run the kb-mcp plugin's evals, spending API tokens (by hand only), e.g. `just eval --case answer-from-kb --runs 1`; `just eval --without-skill` is the baseline
+[positional-arguments]
+eval *args:
+    scripts/evals/run.sh "$@"
+
 # Start Claude Code with the kb-mcp-dev plugin loaded, e.g. `just claude --resume`
 [positional-arguments]
 claude *args:
