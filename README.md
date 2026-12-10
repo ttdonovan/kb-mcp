@@ -1,5 +1,7 @@
 # kb-mcp
 
+[![ci](https://github.com/ttdonovan/kb-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ttdonovan/kb-mcp/actions/workflows/ci.yml) [![Deploy docs](https://github.com/ttdonovan/kb-mcp/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/ttdonovan/kb-mcp/actions/workflows/pages.yml) [![Release](https://img.shields.io/github/v/release/ttdonovan/kb-mcp)](https://github.com/ttdonovan/kb-mcp/releases/latest) [![License: MIT](https://img.shields.io/github/license/ttdonovan/kb-mcp)](LICENSE)
+
 MCP server + CLI for markdown knowledge bases.
 
 [Read the Docs](https://ttdonovan.github.io/kb-mcp/) ([for agents: llms.txt](https://ttdonovan.github.io/kb-mcp/llms.txt)) | [Why kb-mcp](https://ttdonovan.github.io/kb-mcp/product/) | [GitHub](https://github.com/ttdonovan/kb-mcp)
