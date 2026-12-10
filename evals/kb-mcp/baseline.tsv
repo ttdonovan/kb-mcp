@@ -1,7 +1,7 @@
 case	arm	runs	passed	score	graders	cost_usd	commit	model	judge_model	claude_version	date
-answer-from-kb	with-skill	3	3	1	answer=3,searched=3	0.18	45d4f67	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
+answer-from-kb	with-skill	3	3	1	answer=3,searched=3	0.18	398e0ba	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
 answer-from-kb	without-skill	3	3	1	answer=3,searched=3	0.17	45d4f67	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
-setup-project	with-skill	3	3	1	config=3,config-written=3,registration=3,summary-excluded=3	0.24	45d4f67	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
+setup-project	with-skill	3	3	1	config=3,config-written=3,registration=3,summary-excluded=3	0.24	398e0ba	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
 setup-project	without-skill	3	0	0.67	config=3,config-written=3,registration=2,summary-excluded=0	0.39	45d4f67	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
-skim-before-reading	with-skill	3	3	1	answer=3,few-whole-reads=3	0.19	45d4f67	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
+skim-before-reading	with-skill	3	3	1	answer=3,few-whole-reads=3	0.18	398e0ba	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
 skim-before-reading	without-skill	3	3	1	answer=3,few-whole-reads=3	0.18	45d4f67	claude-sonnet-5-5	claude-haiku-5-5	2.1.341	2026-12-10
