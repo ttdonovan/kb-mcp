@@ -14,6 +14,7 @@ use kb_core::AppContext;
 use kb_core::config::ResolvedCollection;
 use kb_core::format;
 use kb_core::index::Index;
+use kb_core::search::SearchEngine;
 use kb_core::types::Document;
 
 #[derive(Parser)]
@@ -174,7 +175,9 @@ fn run(command: Command, ctx: &AppContext) -> Result<(), String> {
             scope,
             max_results,
         } => {
-            let results = ctx.search_engine.search(
+            let engine = SearchEngine::build(&index.documents)
+                .map_err(|e| format!("Failed to build the search index: {e:#}"))?;
+            let results = engine.search(
                 &index.documents,
                 &query,
                 collection.as_deref(),
@@ -359,15 +362,14 @@ fn write(collections: &[ResolvedCollection], args: &WriteArgs) -> Result<(), Str
 }
 
 fn reindex(ctx: &AppContext) -> Result<(), String> {
-    // Each run builds the index afresh; this checks that every collection scans and indexes.
-    let new_index = Index::build(&ctx.collections);
-    kb_core::search::SearchEngine::build(&new_index.documents)
+    // The CLI keeps no index between runs; this checks that every collection scans and indexes.
+    SearchEngine::build(&ctx.index.documents)
         .map_err(|e| format!("Failed to build the search index: {e:#}"))?;
 
     println!(
         "Reindexed {} documents across {} sections",
-        new_index.documents.len(),
-        new_index.sections.len()
+        ctx.index.documents.len(),
+        ctx.index.sections.len()
     );
     Ok(())
 }

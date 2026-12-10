@@ -40,7 +40,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ctx.index.sections.len()
     );
 
-    let server = KbMcpServer::new(ctx.index, ctx.search_engine, ctx.collections);
+    let search_engine = kb_core::search::SearchEngine::build(&ctx.index.documents)?;
+    let server = KbMcpServer::new(ctx.index, search_engine, ctx.collections);
     let service = server.serve(stdio()).await?;
     service.waiting().await?;
 

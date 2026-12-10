@@ -61,7 +61,9 @@ Working in `docs/` or `book/`: read `docs/CLAUDE.md` or `book/CLAUDE.md` first.
 - **kb-core has zero dependency on rmcp, schemars, or clap.** Transport-specific
   deps belong in the binary crates only.
 - **AppContext:** `kb_core::init(config_path)` returns an `AppContext` with owned
-  values. CLI uses them directly; MCP server wraps in Arc/RwLock.
+  values (config and scanned documents, no search index). CLI uses them directly
+  and builds a `SearchEngine` only for `search` and `reindex`; MCP server builds
+  one at startup and wraps them in Arc/RwLock.
 - **RON config:** `collections.ron` defines all collections, sections, and descriptions.
   Zero hardcoded project-specific values in the binary.
 - **Config resolution:** `--config` → `KB_MCP_CONFIG` env → `./collections.ron` → `~/.config/kb-mcp/collections.ron`

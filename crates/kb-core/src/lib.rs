@@ -18,7 +18,6 @@ use anyhow::Result;
 
 use crate::config::{ResolvedCollection, ResolvedConfig};
 use crate::index::Index;
-use crate::search::SearchEngine;
 
 /// Bundled application state from initialization.
 ///
@@ -26,25 +25,22 @@ use crate::search::SearchEngine;
 /// the CLI uses them directly, the MCP server wraps in Arc/RwLock.
 pub struct AppContext {
     pub index: Index,
-    pub search_engine: SearchEngine,
     pub collections: Vec<ResolvedCollection>,
 }
 
-/// Initialize the full application: load config, scan the collections, and
-/// build the search index.
+/// Load the config and scan the collections.
+///
+/// The search index is left to the caller (`SearchEngine::build`): only
+/// search needs it, and on a large
+/// knowledge base it costs several times the scan, which a CLI command that
+/// reads one document should not pay on every run.
 ///
 /// # Errors
 ///
-/// No config file is found, it cannot be read or parsed, or the search index
-/// cannot be built.
+/// No config file is found, or it cannot be read or parsed.
 pub fn init(config_path: Option<&Path>) -> Result<AppContext> {
     let ResolvedConfig { collections } = config::load_config(config_path)?;
     let index = Index::build(&collections);
-    let search_engine = SearchEngine::build(&index.documents)?;
 
-    Ok(AppContext {
-        index,
-        search_engine,
-        collections,
-    })
+    Ok(AppContext { index, collections })
 }

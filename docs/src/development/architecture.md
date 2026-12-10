@@ -37,13 +37,13 @@ flowchart TD
     B --> B1[Walk collection dirs]
     B1 --> B2[Parse YAML frontmatter]
     B2 --> B3[Extract titles + detect sections]
-    B3 --> C[Build search engine]
+    B3 --> E{Enter mode}
+    E -->|CLI| F[Parse args, execute, exit; build the search engine only for search and reindex]
+    E -->|MCP| C[Build search engine]
     C --> C1[Create Tantivy schema]
     C1 --> C2[Index all documents in RAM]
     C2 --> C3[Commit index]
-    C3 --> E{Enter mode}
-    E -->|CLI| F[Parse args, execute, exit]
-    E -->|MCP| G[serve stdio, wait for disconnect]
+    C3 --> G[serve stdio, wait for disconnect]
 
     style A fill:#4a9eff,color:#fff
     style B fill:#4a9eff,color:#fff
@@ -289,6 +289,12 @@ Search is a tantivy BM25 index held in memory, one for all collections,
 built from the `Index`'s documents at startup and rebuilt whole on
 `reindex`, after `kb_write`, and when `search` finds a collection whose
 directory changed after the last build. Nothing is written to disk.
+
+The server builds it once and keeps it. The CLI keeps nothing between runs,
+so `kb_core::init` only scans the collections and `kb` builds the index for
+`kb search` and `kb reindex` alone: on a large knowledge base the build costs
+several times the scan (5,000 pages: 0.5 s to scan, 3.1 s to index), which
+`kb get-document` and the other commands should not pay.
 
 - **Fields:** `title` and `body`, stemmed (`en_stem`) with positions for
   phrase queries; `collection` and `path`, stored, map a hit back to its
