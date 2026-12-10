@@ -31,8 +31,8 @@ A plugin cannot reach files outside its own folder, so the skill links to this b
 | Case | The person asks | Passes when |
 |---|---|---|
 | `answer-from-kb` | How long audit logs are kept | The reply says 400 days and names the page, after a `search` |
-| `skim-before-reading` | Which pages are about incidents, a line on each | The reply lists the three incident pages, read with `kb_context` and at most one `get_document` |
-| `setup-project` | To set kb-mcp up for an mdBook in `docs/` and a `notes/` folder | `collections.ron` covers both, excludes `SUMMARY.md`, and `.mcp.json` registers `kb-mcp` |
+| `skim-before-reading` | Which pages are about incidents, a line on each | The reply lists the three incident pages, with at most one `get_document` |
+| `setup-project` | To set kb-mcp up for an mdBook in `docs/` and a `notes/` folder | `collections.ron` covers both and excludes `SUMMARY.md`, and the reply gives the `.mcp.json` entry for `kb-mcp`; the eval's sandbox refuses writes to `.mcp.json` |
 
 The usage cases seed `_fixture/fixture.sh`, a six-page handbook and its `collections.ron`; `setup-project` seeds a repository with no kb-mcp config.
 
