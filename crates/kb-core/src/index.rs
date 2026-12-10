@@ -5,32 +5,28 @@
 //! Section descriptions come from the RON config, not from the documents
 //! themselves — this is what makes kb-mcp project-agnostic.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::config::{Exclude, ResolvedCollection, SectionDef};
-use crate::store;
 use crate::types::{Document, Section};
 
 /// The in-memory document index. Rebuilt on startup and on `reindex` calls.
-/// Also carries per-collection content hashes for incremental `.mv2` sync.
 pub struct Index {
     pub documents: Vec<Document>,
     pub sections: Vec<Section>,
-    /// Per-collection content hashes: `collection_name` → (`relative_path` → blake3 hash).
-    /// Used by `store::sync_collection` to determine which docs changed.
-    pub content_hashes: HashMap<String, store::HashIndex>,
+    /// Names of the collections whose directory exists, even if it holds no documents.
+    pub scanned: HashSet<String>,
 }
 
 impl Index {
     #[must_use]
     pub fn build(collections: &[ResolvedCollection]) -> Self {
         let mut documents = Vec::new();
-        let mut content_hashes: HashMap<String, store::HashIndex> = HashMap::new();
+        let mut scanned = HashSet::new();
 
         for collection in collections {
             if collection.path.is_dir() {
-                let mut coll_hashes = store::HashIndex::new();
                 scan_dir(
                     &collection.path,
                     &collection.path,
@@ -38,9 +34,8 @@ impl Index {
                     &collection.sections,
                     &collection.exclude,
                     &mut documents,
-                    &mut coll_hashes,
                 );
-                content_hashes.insert(collection.name.clone(), coll_hashes);
+                scanned.insert(collection.name.clone());
             }
         }
 
@@ -49,11 +44,11 @@ impl Index {
         Self {
             documents,
             sections,
-            content_hashes,
+            scanned,
         }
     }
 
-    /// Rebuild a single collection's documents and hashes in place.
+    /// Rebuild a single collection's documents in place.
     ///
     /// Removes all documents belonging to `collection_name`, re-scans the
     /// collection's directory, and rebuilds sections from the updated doc list.
@@ -68,7 +63,6 @@ impl Index {
 
         // Re-scan the collection
         if collection.path.is_dir() {
-            let mut coll_hashes = store::HashIndex::new();
             scan_dir(
                 &collection.path,
                 &collection.path,
@@ -76,12 +70,10 @@ impl Index {
                 &collection.sections,
                 &collection.exclude,
                 &mut self.documents,
-                &mut coll_hashes,
             );
-            self.content_hashes
-                .insert(collection.name.clone(), coll_hashes);
+            self.scanned.insert(collection.name.clone());
         } else {
-            self.content_hashes.remove(&collection.name);
+            self.scanned.remove(&collection.name);
         }
 
         // Rebuild sections from the full (updated) document list
@@ -139,8 +131,7 @@ impl Index {
         match matches.as_slice() {
             [doc] => Ok(doc),
             [] => Err(match collection {
-                // Every configured collection with a directory has a hash entry, even if empty.
-                Some(c) if !self.content_hashes.contains_key(c) => {
+                Some(c) if !self.scanned.contains(c) => {
                     format!("Collection '{c}' not found")
                 }
                 Some(c) => format!("Document not found: {path_or_title} in collection '{c}'"),
@@ -176,7 +167,6 @@ fn scan_dir(
     section_defs: &[SectionDef],
     exclude: &Exclude,
     docs: &mut Vec<Document>,
-    hashes: &mut store::HashIndex,
 ) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -192,35 +182,23 @@ fn scan_dir(
             continue;
         }
         if path.is_dir() {
-            scan_dir(
-                base,
-                &path,
-                collection_name,
-                section_defs,
-                exclude,
-                docs,
-                hashes,
-            );
+            scan_dir(base, &path, collection_name, section_defs, exclude, docs);
         } else if path.extension().is_some_and(|e| e == "md")
-            && let Some((doc, hash)) =
-                parse_document_with_hash(base, &path, collection_name, section_defs)
+            && let Some(doc) = parse_document(base, &path, collection_name, section_defs)
         {
-            hashes.insert(doc.path.clone(), hash);
             docs.push(doc);
         }
     }
 }
 
-/// Parse a markdown file into a Document and compute its blake3 content hash.
-/// Returns both so the caller can build the hash index alongside the document list.
-fn parse_document_with_hash(
+/// Parse a markdown file into a Document.
+fn parse_document(
     base: &Path,
     file_path: &PathBuf,
     collection_name: &str,
     section_defs: &[SectionDef],
-) -> Option<(Document, String)> {
+) -> Option<Document> {
     let content = std::fs::read_to_string(file_path).ok()?;
-    let content_hash = store::hash_content(content.as_bytes());
     let rel_path = file_path.strip_prefix(base).ok()?;
     let rel_str = rel_path.to_string_lossy().to_string();
 
@@ -258,19 +236,16 @@ fn parse_document_with_hash(
 
     let _ = section_defs; // used by build_sections, not here
 
-    Some((
-        Document {
-            path: rel_str,
-            title,
-            tags,
-            body,
-            section,
-            collection: collection_name.to_string(),
-            frontmatter,
-            frontmatter_error,
-        },
-        content_hash,
-    ))
+    Some(Document {
+        path: rel_str,
+        title,
+        tags,
+        body,
+        section,
+        collection: collection_name.to_string(),
+        frontmatter,
+        frontmatter_error,
+    })
 }
 
 /// Frontmatter fields, tags, body, and the YAML error if the block did not parse.

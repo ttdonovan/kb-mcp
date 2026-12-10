@@ -1,5 +1,5 @@
 ---
-description: "Read before changing kb-mcp's code: the three crates, how indexing, the .mv2 stores and search fit together, and the design decisions behind them"
+description: "Read before changing kb-mcp's code: the three crates, how indexing and the in-memory search index fit together, and the design decisions behind them"
 ---
 
 # Architecture
@@ -37,13 +37,13 @@ flowchart TD
     B --> B1[Walk collection dirs]
     B1 --> B2[Parse YAML frontmatter]
     B2 --> B3[Extract titles + detect sections]
-    B3 --> C[Build search engine]
+    B3 --> E{Enter mode}
+    E -->|CLI| F[Parse args, execute, exit; build the search engine only for search and reindex]
+    E -->|MCP| C[Build search engine]
     C --> C1[Create Tantivy schema]
     C1 --> C2[Index all documents in RAM]
     C2 --> C3[Commit index]
-    C3 --> E{Enter mode}
-    E -->|CLI| F[Parse args, execute, exit]
-    E -->|MCP| G[serve stdio, wait for disconnect]
+    C3 --> G[serve stdio, wait for disconnect]
 
     style A fill:#4a9eff,color:#fff
     style B fill:#4a9eff,color:#fff
@@ -56,20 +56,21 @@ flowchart TD
 ```
 crates/
 ├── kb-core/src/
-│   ├── lib.rs       AppContext, init(), sync_stores()
+│   ├── lib.rs       AppContext, init()
 │   ├── config.rs    RON config loading, path resolution, discovery chain
 │   ├── types.rs     Core data types (Document, Section)
 │   ├── index.rs     Filesystem scanning, frontmatter parsing, section building
-│   ├── store.rs     .mv2 lifecycle, content hashing, incremental sync
-│   ├── search.rs    BM25 search engine (memvid-core)
+│   ├── search.rs    BM25 search engine (tantivy, in memory)
 │   ├── format.rs    JSON output structs and serialization helpers
 │   ├── query.rs     Frontmatter filtering logic (shared between CLI and MCP)
+│   ├── skill.rs     The search skill (skills/search/SKILL.md), built in
 │   └── write.rs     slugify_title, find_available_path (shared utilities)
 ├── kb-cli/src/
 │   └── main.rs      Clap parser and CLI command dispatch → kb_core::* calls
 └── kb-mcp-server/src/
     ├── main.rs      MCP stdio server startup
     ├── server.rs    KbMcpServer struct, auto-reindex, ServerHandler impl
+    ├── skill.rs     Serves the search skill over the MCP Skills extension
     └── tools/
         ├── mod.rs       Router composition (sections + documents + search + ...)
         ├── sections.rs  list_sections — collection/section inventory
@@ -94,7 +95,7 @@ erDiagram
     Document }o--o| SectionDef : "belongs to"
 
     Config {
-        string cache_dir
+        list collections
     }
     Collection {
         string name
@@ -157,8 +158,8 @@ The config discovery chain runs in order, first match wins:
 4. ~/.config/kb-mcp/collections.ron   user default
 ```
 
-Collection paths and `cache_dir` in the RON file resolve relative to the
-config file's parent directory; `$KB_MCP_CACHE_DIR` overrides `cache_dir`. This means the same binary works from any working
+Collection paths in the RON file resolve relative to the
+config file's parent directory. This means the same binary works from any working
 directory as long as the config paths are correct relative to the config.
 
 ## Search Architecture
@@ -239,13 +240,13 @@ graph LR
 
 - `Index` behind `RwLock` for metadata reads (most tools) with exclusive
   writes during reindex/kb_write.
-- `SearchEngine` holds per-collection `Memvid` handles behind an internal
-  `Mutex`. Search requires `&mut self` on Memvid even for reads.
+- `SearchEngine` holds one tantivy index over every collection behind an
+  internal `RwLock`; a rebuild swaps in a new index whole.
 - `get_document` reads fresh from disk via `server.rs::read_fresh()` — the
   index is only used for path/title lookup, not content serving. Edits are
   visible immediately without reindex.
-- `kb_write` creates the file, syncs the collection's `.mv2`, and rebuilds
-  the in-memory `Index`.
+- `kb_write` creates the file, then rebuilds the `Index` and the search
+  index.
 
 ## Fresh-Read Design
 
@@ -284,41 +285,37 @@ flowchart TD
     style ERR2 fill:#ef4444,color:#fff
 ```
 
-## Persistent Storage (memvid-core)
+## The Search Index
 
-Search is backed by memvid-core's `.mv2` persistent storage. Each
-collection gets its own `.mv2` file at `<cache_dir>/<hash>-<name>.mv2`,
-where the hash is of the absolute collection path. With
-`index_names: Name` it is `<cache_dir>/<name>.mv2` instead, so a config
-that moves (e.g. a plugin update) reuses its index; this needs a
-`cache_dir` dedicated to one config.
+Search is a tantivy BM25 index held in memory, one for all collections,
+built from the `Index`'s documents at startup and rebuilt whole on
+`reindex`, after `kb_write`, and when `search` finds a collection whose
+directory changed after the last build. Nothing is written to disk.
 
-- **Startup:** opens existing `.mv2` files, diffs content hashes against
-  a sidecar `.hashes` file, and only re-ingests changed documents
-- **Smart chunking:** memvid-core's structural chunker segments long
-  documents so queries match specific sections, not entire files
-- **Crash-safe WAL:** writes go through a write-ahead log inside the `.mv2`
-- **Deduplication:** search results are deduplicated by URI — one result
-  per document, highest-scoring chunk wins
+The server builds it once and keeps it. The CLI keeps nothing between runs,
+so `kb_core::init` only scans the collections and `kb` builds the index for
+`kb search` and `kb reindex` alone: on a large knowledge base the build costs
+several times the scan (5,000 pages: 0.5 s to scan, 3.1 s to index), which
+`kb get-document` and the other commands should not pay.
+
+- **Fields:** `title`, the frontmatter `description` and `tags`, and
+  `body`, stemmed (`en_stem`) with positions for phrase queries. A match
+  counts double in the title and one and a half times in the description
+  or tags, against the body. `collection` and `path`, stored, map a hit
+  back to its document.
+- **Query:** words are ORed, so a page matching more of them ranks
+  higher and one missing word does not empty the results; `+word`,
+  `-word`, `AND`, `OR` and phrases follow tantivy's query syntax, and a
+  query that does not parse is read as plain words.
+- **One result per document:** each document is one tantivy document, so
+  a long page is indexed whole and ranks once.
+- **Filters:** `collection` and `scope` apply after ranking.
+- **Excerpt:** tantivy's snippet of the body around the best match, at
+  most 300 characters, else the first paragraph.
+
+A rebuild is cheap for markdown collections, which is why there is no
+on-disk index: no cache folder to configure, no incremental sync to get
+wrong, and no old text left behind when a file changes.
 
 The `Index` (`Vec<Document>`) continues to handle metadata operations
-(exact path lookup, frontmatter retrieval, section counting). Memvid is
-the search layer only — this two-layer design keeps the architecture
-simple while gaining persistent, incremental search.
-
-## Hybrid Search (optional)
-
-Enable with `cargo build --features hybrid`. Adds HNSW vector similarity
-alongside BM25 via memvid-core's `vec` feature.
-
-- **Ingest:** `LocalTextEmbedder` (BGE-small-en-v1.5, 384 dims, local ONNX)
-  generates embeddings at document ingest time via `put_with_embedding()`
-- **Search:** `Memvid::ask(AskMode::Hybrid)` runs BM25 + vector in parallel
-  and fuses results via Reciprocal Rank Fusion (RRF, k=60)
-- **Query-time:** `VecEmbedder` adapter wraps the embedder for `ask()`
-- **Feature-gated:** All hybrid code behind `#[cfg(feature = "hybrid")]`.
-  Default build stays BM25-only with no ONNX dependency.
-
-The ONNX model (~34MB) must be present at `~/.cache/memvid/text-models/`.
-In the container, it's baked into the image at `/opt/memvid/text-models/`
-and symlinked by the entrypoint.
+(exact path lookup, frontmatter retrieval, section counting).

@@ -33,6 +33,9 @@ kb write --collection notes --title "My Note" --body "Content" --tags "tag1,tag2
 
 # Rebuild index
 kb reindex
+
+# Print the search skill the MCP server serves (needs no config)
+kb skill
 ```
 
 ## Global Options

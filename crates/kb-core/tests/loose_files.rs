@@ -13,7 +13,7 @@
 
 use std::path::PathBuf;
 
-use kb_core::config::{IndexNames, ResolvedCollection, SectionDef};
+use kb_core::config::{ResolvedCollection, SectionDef};
 use kb_core::index::Index;
 use kb_core::types::ROOT_SECTION;
 
@@ -45,7 +45,6 @@ fn fixture_collection(test_name: &str) -> (PathBuf, ResolvedCollection) {
             prefix: "golang".to_string(),
             description: "Go docs".to_string(),
         }],
-        index_names: IndexNames::Path,
         exclude: kb_core::config::Exclude::default(),
     };
 
@@ -105,15 +104,8 @@ fn loose_root_file_appears_in_digest() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// Search-engine behavior (ingestion, scope filtering, forced rebuild) is
-/// exercised BM25-only; the hybrid path differs only in embedding, not in
-/// which documents are ingested or filtered.
-#[cfg(not(feature = "hybrid"))]
 mod search {
-    use std::collections::HashMap;
-
     use kb_core::search::SearchEngine;
-    use kb_core::store;
     use kb_core::types::ROOT_SECTION;
 
     use super::fixture_collection;
@@ -121,20 +113,8 @@ mod search {
     #[test]
     fn loose_root_file_is_searchable_and_scopable() {
         let (root, collection) = fixture_collection("search");
-        let cache_dir = root.join("cache");
         let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
-
-        let current_hashes = index
-            .content_hashes
-            .get(&collection.name)
-            .cloned()
-            .unwrap_or_default();
-        let (mem, changes) =
-            store::sync_collection(&cache_dir, &collection, &current_hashes, &index.documents)
-                .expect("sync succeeds");
-        assert_eq!(changes, 2, "both docs ingested");
-
-        let engine = SearchEngine::new(HashMap::from([("languages".to_string(), mem)]));
+        let engine = SearchEngine::build(&index.documents).expect("index builds");
 
         // Unscoped search finds the loose doc.
         let results = engine.search(&index.documents, "ownership borrow checker", None, None, 10);
@@ -179,35 +159,118 @@ mod search {
     }
 
     #[test]
-    fn clear_collection_store_forces_full_reingest() {
+    fn a_rebuild_forgets_the_old_text_of_an_edited_file() {
         let (root, collection) = fixture_collection("rebuild");
-        let cache_dir = root.join("cache");
+        let rust = root.join("languages").join("rust.md");
+        std::fs::write(&rust, "# Rust\n\nThe version says oldtoken.\n").unwrap();
         let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
+        let engine = SearchEngine::build(&index.documents).expect("index builds");
+        assert_eq!(
+            engine
+                .search(&index.documents, "oldtoken", None, None, 10)
+                .len(),
+            1
+        );
 
-        let current_hashes = index
-            .content_hashes
-            .get(&collection.name)
-            .cloned()
-            .unwrap_or_default();
+        std::fs::write(&rust, "# Rust\n\nThe version says newtoken.\n").unwrap();
+        let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
+        engine.rebuild(&index.documents).expect("index rebuilds");
+        assert!(
+            engine
+                .search(&index.documents, "oldtoken", None, None, 10)
+                .is_empty()
+        );
+        assert_eq!(
+            engine
+                .search(&index.documents, "newtoken", None, None, 10)
+                .len(),
+            1
+        );
 
-        let (_, changes) =
-            store::sync_collection(&cache_dir, &collection, &current_hashes, &index.documents)
-                .expect("initial sync succeeds");
-        assert_eq!(changes, 2);
+        std::fs::remove_dir_all(&root).ok();
+    }
 
-        // Incremental sync trusts the sidecar: nothing to do.
-        let (_, changes) =
-            store::sync_collection(&cache_dir, &collection, &current_hashes, &index.documents)
-                .expect("re-sync succeeds");
-        assert_eq!(changes, 0);
+    #[test]
+    fn a_word_deep_in_a_long_document_is_found() {
+        let (root, collection) = fixture_collection("depth");
+        let filler =
+            "river stone lamp orchard ladder window copper meadow harbor lantern ".repeat(400);
+        std::fs::write(
+            root.join("languages").join("long.md"),
+            format!("# Long\n\n{filler}\n\nThe marker deepmarker sits here.\n\n{filler}\n"),
+        )
+        .unwrap();
+        let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
+        let engine = SearchEngine::build(&index.documents).expect("index builds");
 
-        // Clearing the store discards the sidecar, so the next sync
-        // re-ingests everything — the repair path for stale sidecars.
-        store::clear_collection_store(&cache_dir, &collection).expect("clear succeeds");
-        let (_, changes) =
-            store::sync_collection(&cache_dir, &collection, &current_hashes, &index.documents)
-                .expect("post-clear sync succeeds");
-        assert_eq!(changes, 2, "full re-ingest after clear");
+        let results = engine.search(&index.documents, "deepmarker", None, None, 10);
+        assert_eq!(results.len(), 1, "a word 28 KB into a page is searchable");
+        assert!(
+            results[0].excerpt.contains("deepmarker"),
+            "{}",
+            results[0].excerpt
+        );
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn frontmatter_description_and_tags_are_searchable() {
+        let (root, collection) = fixture_collection("frontmatter");
+        std::fs::write(
+            root.join("languages").join("described.md"),
+            "---\ndescription: \"Explains the quellmoot procedure\"\ntags: [tagzzz]\n---\n# Described\n\nBody text about rivers.\n",
+        )
+        .unwrap();
+        let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
+        let engine = SearchEngine::build(&index.documents).expect("index builds");
+
+        for query in ["quellmoot", "tagzzz"] {
+            let results = engine.search(&index.documents, query, None, None, 10);
+            assert_eq!(results.len(), 1, "{query} finds the page");
+            assert_eq!(index.documents[results[0].doc_index].path, "described.md");
+            // The excerpt falls back to the body's first paragraph.
+            assert!(
+                results[0].excerpt.contains("rivers"),
+                "{}",
+                results[0].excerpt
+            );
+        }
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_page_matching_some_words_is_found_and_more_words_rank_higher() {
+        let (root, collection) = fixture_collection("any-word");
+        let dir = root.join("languages");
+        std::fs::write(
+            dir.join("falcon.md"),
+            "# Falcons\n\nThe falcon flies fast over the valley.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("valley.md"),
+            "# Valleys\n\nA valley between hills.\n",
+        )
+        .unwrap();
+        let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
+        let engine = SearchEngine::build(&index.documents).expect("index builds");
+        let paths = |query: &str| -> Vec<String> {
+            engine
+                .search(&index.documents, query, None, None, 10)
+                .iter()
+                .map(|r| index.documents[r.doc_index].path.clone())
+                .collect()
+        };
+
+        assert_eq!(paths("falcon nosuchword"), ["falcon.md"]);
+        assert_eq!(
+            paths("how do falcons fly").first().map(String::as_str),
+            Some("falcon.md")
+        );
+        assert_eq!(paths("falcon valley"), ["falcon.md", "valley.md"]);
+        assert_eq!(paths("+falcon valley"), ["falcon.md"], "+ requires a word");
 
         std::fs::remove_dir_all(&root).ok();
     }

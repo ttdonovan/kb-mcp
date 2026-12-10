@@ -58,34 +58,7 @@ just install
 # Or install individually
 cargo install --path crates/kb-cli          # installs `kb`
 cargo install --path crates/kb-mcp-server   # installs `kb-mcp`
-
-# With hybrid search (BM25 + vector, requires ONNX model — see below)
-cargo install --path crates/kb-cli --features hybrid
-cargo install --path crates/kb-mcp-server --features hybrid
 ```
-
-### Hybrid Search (optional)
-
-Enable the `hybrid` feature for semantic vector search alongside BM25.
-Conceptual queries like "how do agents share state?" will match documents
-titled "shared memory" that keyword search alone would miss.
-
-Requires the BGE-small-en-v1.5 ONNX model (~133MB):
-
-```sh
-# macOS: ~/Library/Caches/memvid/text-models/
-# Linux: ~/.cache/memvid/text-models/
-CACHE_DIR="${HOME}/Library/Caches/memvid/text-models"  # adjust for Linux
-mkdir -p "$CACHE_DIR"
-curl -L -o "$CACHE_DIR/bge-small-en-v1.5.onnx" \
-  https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/main/onnx/model.onnx
-curl -L -o "$CACHE_DIR/bge-small-en-v1.5_tokenizer.json" \
-  https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/main/tokenizer.json
-```
-
-When hybrid is enabled, search automatically uses RRF fusion of BM25 +
-vector results. No query changes needed — agents get better results
-transparently.
 
 ## Configuration
 
@@ -115,7 +88,7 @@ Create a `collections.ron` in your project root (or `~/.config/kb-mcp/collection
 )
 ```
 
-Collection paths and `cache_dir` resolve relative to the config file's location. The `KB_MCP_CACHE_DIR` environment variable overrides `cache_dir`.
+Collection paths resolve relative to the config file's location. The search index is built in memory at start; nothing is cached on disk.
 
 ### Config resolution order
 
@@ -160,7 +133,7 @@ For cross-project use, set `KB_MCP_CONFIG` to point to the config:
 | Tool | Description |
 |------|-------------|
 | `list_sections` | List collections with section doc counts and descriptions |
-| `search` | Full-text search (BM25, or hybrid BM25+vector with `--features hybrid`) |
+| `search` | Full-text search (BM25, with stemming and phrases) |
 | `get_document` | Retrieve full document content by path or title |
 | `kb_context` | Token-efficient briefing (frontmatter + summary only) |
 | `kb_write` | Create a note in a writable collection |
@@ -178,6 +151,7 @@ kb get-document --path "concepts/mcp-server-pattern.md"
 kb context --path "concepts/mcp-server-pattern.md"
 kb write --collection notes --title "My Note" --body "Content here"
 kb reindex
+kb skill      # the search skill the MCP server serves
 ```
 
 ## Documentation
@@ -197,14 +171,14 @@ just book         # build the product book into target/book/html/ (also: serve, 
 
 ## Claude Code Plugin
 
-The `kb-mcp` plugin teaches Claude Code to search and read a knowledge base through kb-mcp's tools, and to set kb-mcp up for a project:
+The `kb-mcp` plugin teaches Claude Code to set kb-mcp up for a project, with its `setup` skill:
 
 ```sh
 claude plugin marketplace add ttdonovan/kb-mcp
 claude plugin install kb-mcp@kb-mcp
 ```
 
-It adds a skill, not the server: register `kb-mcp` in each project's `.mcp.json` as above. See [Claude Code Plugins](https://ttdonovan.github.io/kb-mcp/development/plugins.html).
+It adds a skill, not the server: register `kb-mcp` in each project's `.mcp.json` as above. How to use the tools is a skill the server serves itself, `search` (Claude Code lists it as `kb:search`), so it reaches every client that connects, with or without the plugin. See [Claude Code Plugins](https://ttdonovan.github.io/kb-mcp/development/plugins.html).
 
 ## Researcher Agent
 

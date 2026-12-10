@@ -18,11 +18,29 @@ claude plugin marketplace add ttdonovan/kb-mcp
 claude plugin install kb-mcp@kb-mcp
 ```
 
-It adds one skill, `kb-mcp:kb-mcp`: how to search and read a knowledge base through the tools, and how to install kb-mcp, write `collections.ron` and register the server.
+It adds one skill, `kb-mcp:setup`: how to install kb-mcp, write `collections.ron` and register the server. How to search and read through the tools is the server's own skill, `search`, served over MCP (see [MCP Server](../usage/mcp-server.md#the-search-skill)), so it reaches every client of the server, not only those with the plugin. The two have different names so that a project that registers the server as `kb-mcp` and installs the plugin does not list two `kb-mcp:kb-mcp` skills.
 
 It adds no MCP server. kb-mcp serves the collections a project's `collections.ron` names, so the server belongs to the project: a plugin's server would start in every project, and fail in each one without a config. Register it in the project's `.mcp.json`, as in [MCP Server](../usage/mcp-server.md).
 
 A plugin cannot reach files outside its own folder, so the skill links to this book and the repository by URL.
+
+### Evals
+
+`evals/kb-mcp/` holds the skill's eval suite for [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), which runs each case as a headless Claude Code session and grades what it did. Running it spends API tokens, so it runs by hand only, never in CI.
+
+| Case | The person asks | Passes when |
+|---|---|---|
+| `answer-from-kb` | How long audit logs are kept | The reply says 400 days and names the page, after a `search` |
+| `skim-before-reading` | Which pages are about incidents, a line on each | The reply lists the three incident pages, with at most one `get_document` |
+| `setup-project` | To set kb-mcp up for an mdBook in `docs/` and a `notes/` folder | `collections.ron` covers both and excludes `SUMMARY.md`, and the reply gives the `.mcp.json` entry for `kb-mcp`; the eval's sandbox refuses writes to `.mcp.json` |
+
+The usage cases seed `_fixture/fixture.sh`, a six-page handbook and its `collections.ron`; `setup-project` seeds a repository with no kb-mcp config.
+
+An eval run loads only the MCP servers its plugin declares, and this plugin declares none, so `just eval` (`scripts/evals/run.sh`) evaluates a copy of the plugin with a `kb` server added. The server is the debug build of the checkout, started in the case's workspace with that workspace's `collections.ron`, and refusing to start without one rather than falling back to `~/.config/kb-mcp/`, since an eval's servers run as you, outside its sandbox. `claude plugin eval`'s own baseline would drop that server too, so the recipe runs with `--ablation none`, and the baseline is a second run, `just eval --without-skill`: the same copy with the skill removed and the server kept. The difference between the two reports is what the skill adds.
+
+The recipe pins the agent to Sonnet and the judge to Haiku, caps a run at $10, and writes `target/evals/<UTC time>-<arm>/`, with `report.html`. Its arguments pass through, so `just eval --case answer-from-kb --runs 1` runs one case once. Skills an MCP server serves are not loaded in headless runs, so the with-skill arm adds the server's `search` skill (`crates/kb-core/skills/search/SKILL.md`) to the plugin copy as a plugin skill: the run measures the plugin's `setup` and the served `search` together, from the same file the server serves.
+
+`evals/kb-mcp/baseline.tsv` keeps the last measurement of each case and arm (`with-skill` or `without-skill`), so a change's "before" can be read from it rather than run again. Each row has the case, the arm, runs, runs passed, mean score, each grader's pass count, the cost in US dollars, the commit whose files were measured, the agent and judge models, the Claude Code version and the date. `just eval-baseline <run-dir> [commit]` writes the rows of a finished run, replacing their old rows and keeping the rest; with no commit it takes `HEAD`, and refuses when `plugins/kb-mcp/`, `crates/`, `evals/kb-mcp/_fixture/` or `scripts/evals/` has uncommitted changes. `just eval-compare <run-dir> [base]` prints each case's row beside the run's and flags a row as stale when those files or the case changed since its commit, or the models or Claude Code version differ. A pull request that changes the skill quotes the comparison and writes its "after" with `just eval-baseline`.
 
 ## The kb-mcp-dev plugin
 
@@ -45,8 +63,7 @@ The plugin also adds an MCP server, `kb-dev`, that runs kb-mcp built from the ch
 
 - finds the checkout from the plugin's own folder when loaded in place (`just claude`), otherwise from the session's project directory, and fails with a message outside a kb-mcp checkout;
 - runs `cargo build --locked -p kb-mcp-server`, which takes a few seconds when nothing changed and longer on a first build, then starts `target/debug/kb-mcp`;
-- serves `collections.ron` at the root if you have one (it is gitignored), otherwise `collections.example.ron`, which indexes this repository; `KB_MCP_CONFIG` overrides it;
-- keeps the index in `.ai/kb-dev/index/` (gitignored, beside the review logs), apart from an installed kb-mcp's, so `cargo clean` does not remove it; `KB_MCP_CACHE_DIR` overrides it.
+- serves `collections.ron` at the root if you have one (it is gitignored), otherwise `collections.example.ron`, which indexes this repository; `KB_MCP_CONFIG` overrides it.
 
 After changing the code, reconnect `kb-dev` in `/mcp`: the wrapper rebuilds and restarts it. If a first build takes longer than the session waits for the server, reconnect once it finishes. In `/mcp` it is listed as `plugin:kb-mcp-dev:kb-dev`.
 

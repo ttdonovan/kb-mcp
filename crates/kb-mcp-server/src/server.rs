@@ -8,14 +8,20 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rmcp::ServerHandler;
-use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
+use rmcp::model::{
+    GetSkillRequestParams, GetSkillResult, Implementation, ListResourcesResult, ListSkillsResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ServerCapabilities,
+    ServerConfig,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler};
 use tokio::sync::RwLock;
 
 use kb_core::config::ResolvedCollection;
 use kb_core::index::Index;
 use kb_core::search::SearchEngine;
 
+use crate::skill::ServedSkill;
 use crate::tools;
 
 /// Minimum seconds between auto-reindex checks. Prevents redundant filesystem
@@ -27,9 +33,7 @@ pub struct KbMcpServer {
     pub(crate) index: Arc<RwLock<Index>>,
     pub(crate) search_engine: Arc<SearchEngine>,
     pub(crate) collections: Arc<Vec<ResolvedCollection>>,
-    pub(crate) cache_dir: std::path::PathBuf,
-    #[cfg(feature = "hybrid")]
-    pub(crate) embedder: Arc<memvid_core::LocalTextEmbedder>,
+    skill: Arc<ServedSkill>,
     /// Epoch seconds of the last auto-reindex. Used for debounce.
     last_auto_reindex: Arc<AtomicU64>,
     tool_router: rmcp::handler::server::router::tool::ToolRouter<Self>,
@@ -40,30 +44,24 @@ impl KbMcpServer {
         index: Index,
         search_engine: SearchEngine,
         collections: Vec<ResolvedCollection>,
-        cache_dir: std::path::PathBuf,
-        #[cfg(feature = "hybrid")] embedder: Arc<memvid_core::LocalTextEmbedder>,
+        skill: ServedSkill,
     ) -> Self {
         Self {
             index: Arc::new(RwLock::new(index)),
             search_engine: Arc::new(search_engine),
             collections: Arc::new(collections),
-            cache_dir,
-            #[cfg(feature = "hybrid")]
-            embedder,
+            skill: Arc::new(skill),
             last_auto_reindex: Arc::new(AtomicU64::new(0)),
             tool_router: tools::combined_router(),
         }
     }
 
-    /// Check each collection for staleness and re-sync any that have changed.
+    /// Rescan any collection that has changed and rebuild the search index.
     ///
-    /// Compares the collection directory's mtime against the `.hashes` sidecar
-    /// file's mtime. If the directory is newer, files were added or removed
-    /// since the last sync. This is one `stat()` per collection — microseconds
-    /// for typical vaults. Deep content edits still need explicit `reindex`.
-    ///
-    /// A collection is also stale when another server sharing the cache dir
-    /// replaced its `.mv2`; the resync then only reopens it, no re-ingest.
+    /// A collection has changed when its directory's mtime is newer than the
+    /// search index, that is, files were added or removed at its top level
+    /// since the last build. This is one `stat()` per collection. Edits to a
+    /// file's content, or in a subdirectory, still need an explicit `reindex`.
     pub(crate) async fn auto_reindex_stale_collections(&self) {
         // Debounce: skip if less than COOLDOWN seconds since last check
         let now = std::time::SystemTime::now()
@@ -76,72 +74,30 @@ impl KbMcpServer {
         }
         self.last_auto_reindex.store(now, Ordering::Relaxed);
 
-        let mut stale_collections = Vec::new();
-
-        for collection in self.collections.iter() {
-            let hashes_file = kb_core::store::hashes_path(&self.cache_dir, collection);
-
-            let dir_mtime = collection.path.metadata().and_then(|m| m.modified()).ok();
-            let hashes_mtime = hashes_file.metadata().and_then(|m| m.modified()).ok();
-
-            let dir_changed = match (dir_mtime, hashes_mtime) {
-                (Some(dir_t), Some(hash_t)) => dir_t > hash_t,
-                (Some(_), None) => true, // no sidecar yet
-                _ => false,
-            };
-            // Another server sharing the cache dir synced; the sidecar no longer tells us.
-            let is_stale = dir_changed
-                || self.search_engine.store_replaced(
-                    &collection.name,
-                    &kb_core::store::mv2_path(&self.cache_dir, collection),
-                );
-
-            if is_stale {
-                stale_collections.push(collection.name.clone());
-            }
-        }
-
-        if stale_collections.is_empty() {
+        let built_at = self.search_engine.built_at();
+        let stale: Vec<&ResolvedCollection> = self
+            .collections
+            .iter()
+            .filter(|c| {
+                c.path
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|t| t > built_at)
+            })
+            .collect();
+        if stale.is_empty() {
             return;
         }
 
-        tracing::info!("auto-reindex: stale collections: {:?}", stale_collections);
+        let names: Vec<&str> = stale.iter().map(|c| c.name.as_str()).collect();
+        tracing::info!("auto-reindex: stale collections: {:?}", names);
 
         let mut index = self.index.write().await;
-
-        for collection in self.collections.iter() {
-            if !stale_collections.contains(&collection.name) {
-                continue;
-            }
-
+        for collection in stale {
             index.rebuild_collection(collection, &self.collections);
-
-            let current_hashes = index
-                .content_hashes
-                .get(&collection.name)
-                .cloned()
-                .unwrap_or_default();
-
-            match kb_core::store::sync_collection(
-                &self.cache_dir,
-                collection,
-                &current_hashes,
-                &index.documents,
-                #[cfg(feature = "hybrid")]
-                &self.embedder,
-            ) {
-                Ok((mem, changes)) => {
-                    tracing::info!(
-                        "auto-reindex: synced '{}' ({} changes)",
-                        collection.name,
-                        changes
-                    );
-                    self.search_engine.replace_store(&collection.name, mem);
-                }
-                Err(e) => {
-                    tracing::warn!("auto-reindex: failed to sync '{}': {}", collection.name, e);
-                }
-            }
+        }
+        if let Err(e) = self.search_engine.rebuild(&index.documents) {
+            tracing::warn!("auto-reindex: failed to rebuild the search index: {e:#}");
         }
     }
 
@@ -160,10 +116,16 @@ impl KbMcpServer {
 )]
 impl ServerHandler for KbMcpServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("kb-mcp", env!("CARGO_PKG_VERSION")))
-            .with_instructions(
-                "Knowledge base MCP server. Use list_sections to discover content areas, \
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_skills()
+                .build(),
+        )
+        .with_server_info(Implementation::new("kb-mcp", env!("CARGO_PKG_VERSION")))
+        .with_instructions(
+            "Knowledge base MCP server. Use list_sections to discover content areas, \
                  search to find documents, get_document to retrieve full content, \
                  kb_context for token-efficient briefings, kb_write to create notes, \
                  reindex to refresh after adding new files, kb_digest for vault summary \
@@ -171,7 +133,39 @@ impl ServerHandler for KbMcpServer {
                  kb_export to export vault as a single markdown document, \
                  and kb_health for document quality diagnostics (malformed or missing frontmatter, \
                  stale content, stubs, orphans, broken wiki-links)."
-                    .to_string(),
-            )
+                .to_string(),
+        )
+    }
+
+    async fn list_skills(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListSkillsResult, ErrorData> {
+        Ok(self.skill.list_skills())
+    }
+
+    async fn get_skill(
+        &self,
+        request: GetSkillRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetSkillResult, ErrorData> {
+        self.skill.get_skill(&request.uri)
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(self.skill.list_resources())
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        self.skill.read_resource(&request.uri).map(Into::into)
     }
 }

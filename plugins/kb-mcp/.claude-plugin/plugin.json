@@ -1,6 +1,6 @@
 {
   "name": "kb-mcp",
-  "description": "Use kb-mcp from any repository: search and read a markdown knowledge base through its tools, and set it up for a project",
+  "description": "Set kb-mcp up for a project: install it, write collections.ron and register the server, which serves its own skill on using the tools",
   "author": {
     "name": "ttdonovan"
   },

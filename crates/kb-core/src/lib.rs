@@ -9,18 +9,16 @@ pub mod format;
 pub mod index;
 pub mod query;
 pub mod search;
-pub mod store;
+pub mod skill;
 pub mod types;
 pub mod write;
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::Result;
 
 use crate::config::{ResolvedCollection, ResolvedConfig};
 use crate::index::Index;
-use crate::search::SearchEngine;
 
 /// Bundled application state from initialization.
 ///
@@ -28,106 +26,22 @@ use crate::search::SearchEngine;
 /// the CLI uses them directly, the MCP server wraps in Arc/RwLock.
 pub struct AppContext {
     pub index: Index,
-    pub search_engine: SearchEngine,
     pub collections: Vec<ResolvedCollection>,
-    pub cache_dir: PathBuf,
-    #[cfg(feature = "hybrid")]
-    pub embedder: std::sync::Arc<memvid_core::LocalTextEmbedder>,
 }
 
-/// Initialize the full application: load config, build index, sync stores,
-/// create search engine.
+/// Load the config and scan the collections.
+///
+/// The search index is left to the caller (`SearchEngine::build`): only
+/// search needs it, and on a large
+/// knowledge base it costs several times the scan, which a CLI command that
+/// reads one document should not pay on every run.
 ///
 /// # Errors
 ///
-/// No config file is found, it cannot be read or parsed, the cache dir cannot
-/// be created, or (with `hybrid`) the embedding model cannot be loaded.
+/// No config file is found, or it cannot be read or parsed.
 pub fn init(config_path: Option<&Path>) -> Result<AppContext> {
-    let config = config::load_config(config_path)?;
-    let ResolvedConfig {
-        cache_dir,
-        collections,
-    } = config;
-
-    store::ensure_cache_dir(&cache_dir)?;
+    let ResolvedConfig { collections } = config::load_config(config_path)?;
     let index = Index::build(&collections);
 
-    #[cfg(feature = "hybrid")]
-    let embedder = std::sync::Arc::new(memvid_core::LocalTextEmbedder::new(
-        memvid_core::TextEmbedConfig::default(),
-    )?);
-
-    let stores = sync_stores(
-        &cache_dir,
-        &index,
-        &collections,
-        #[cfg(feature = "hybrid")]
-        &embedder,
-    );
-
-    let search_engine = SearchEngine::new(
-        stores,
-        #[cfg(feature = "hybrid")]
-        embedder.clone(),
-    );
-
-    Ok(AppContext {
-        index,
-        search_engine,
-        collections,
-        cache_dir,
-        #[cfg(feature = "hybrid")]
-        embedder,
-    })
-}
-
-/// Sync .mv2 files for all collections against the filesystem.
-/// Returns a map of `collection_name` -> Memvid handle for the search engine.
-pub fn sync_stores(
-    cache_dir: &Path,
-    index: &Index,
-    collections: &[ResolvedCollection],
-    #[cfg(feature = "hybrid")] embedder: &memvid_core::LocalTextEmbedder,
-) -> HashMap<String, memvid_core::Memvid> {
-    let mut stores = HashMap::new();
-
-    for collection in collections {
-        let current_hashes = index
-            .content_hashes
-            .get(&collection.name)
-            .cloned()
-            .unwrap_or_default();
-
-        let doc_count = index
-            .documents
-            .iter()
-            .filter(|d| d.collection == collection.name)
-            .count();
-
-        match store::sync_collection(
-            cache_dir,
-            collection,
-            &current_hashes,
-            &index.documents,
-            #[cfg(feature = "hybrid")]
-            embedder,
-        ) {
-            Ok((mem, changes)) => {
-                if changes > 0 {
-                    tracing::info!(
-                        "synced collection '{}': {} changes ({} docs)",
-                        collection.name,
-                        changes,
-                        doc_count
-                    );
-                }
-                stores.insert(collection.name.clone(), mem);
-            }
-            Err(e) => {
-                eprintln!("failed to sync collection '{}': {:?}", collection.name, e);
-            }
-        }
-    }
-
-    stores
+    Ok(AppContext { index, collections })
 }

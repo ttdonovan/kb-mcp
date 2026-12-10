@@ -18,15 +18,16 @@ kb-mcp/
 ├── collections.example.ron          # Template for users
 ├── crates/
 │   ├── kb-core/                     # Shared library (no rmcp/clap deps)
+│   │   ├── skills/search/SKILL.md   # The search skill, built into both binaries
 │   │   └── src/
 │   │       ├── lib.rs               # AppContext, init(), re-exports
 │   │       ├── types.rs             # Document, Section
 │   │       ├── config.rs            # RON config loading + resolution chain
 │   │       ├── index.rs             # Document scanning, frontmatter parsing
-│   │       ├── store.rs             # .mv2 lifecycle, content hashing, sync
-│   │       ├── search.rs            # Tantivy BM25 search engine
+│   │       ├── search.rs            # Tantivy BM25 search engine, in memory
 │   │       ├── format.rs            # JSON output formatting (shared contract)
 │   │       ├── query.rs             # matches_query() for frontmatter filtering
+│   │       ├── skill.rs             # The search skill's bytes and frontmatter
 │   │       └── write.rs             # slugify_title(), find_available_path()
 │   ├── kb-cli/                      # CLI binary (installs as `kb`)
 │   │   └── src/
@@ -35,6 +36,7 @@ kb-mcp/
 │       └── src/
 │           ├── main.rs              # MCP stdio server startup
 │           ├── server.rs            # KbMcpServer, auto-reindex, ServerHandler
+│           ├── skill.rs             # Serves the search skill (MCP Skills extension)
 │           └── tools/               # One file per tool (rmcp wrappers)
 │               ├── mod.rs           # Router composition
 │               ├── sections.rs      # list_sections
@@ -62,7 +64,9 @@ Working in `docs/` or `book/`: read `docs/CLAUDE.md` or `book/CLAUDE.md` first.
 - **kb-core has zero dependency on rmcp, schemars, or clap.** Transport-specific
   deps belong in the binary crates only.
 - **AppContext:** `kb_core::init(config_path)` returns an `AppContext` with owned
-  values. CLI uses them directly; MCP server wraps in Arc/RwLock.
+  values (config and scanned documents, no search index). CLI uses them directly
+  and builds a `SearchEngine` only for `search` and `reindex`; MCP server builds
+  one at startup and wraps them in Arc/RwLock.
 - **RON config:** `collections.ron` defines all collections, sections, and descriptions.
   Zero hardcoded project-specific values in the binary.
 - **Config resolution:** `--config` → `KB_MCP_CONFIG` env → `./collections.ron` → `~/.config/kb-mcp/collections.ron`
@@ -124,7 +128,7 @@ just check        # cargo check --workspace
 just clippy       # cargo clippy --workspace
 just test         # cargo test --workspace
 just fmt          # cargo fmt --all
-just ci           # CI gate (scripts/ci/check.sh): fmt, clippy -D warnings (BM25 + hybrid), tests, audit, crate age
+just ci           # CI gate (scripts/ci/check.sh): fmt, clippy -D warnings, tests, audit, crate age
 just install      # Install both kb and kb-mcp binaries
 just install-cli  # Install kb CLI only
 just install-server # Install kb-mcp server only
@@ -136,6 +140,8 @@ just docs setup   # Install mdBook, mdbook-mermaid and mdbook-llms
 just book         # Build the product book (book/); also `just book check`
 just claude       # Claude Code with the kb-mcp-dev plugin loaded
 just plugin-validate # Validate the plugin marketplace and both plugins
+just eval         # The kb-mcp plugin's evals (spends API tokens; ask first); --without-skill for the baseline
+just eval-baseline <run> # Record a run's rows in evals/kb-mcp/baseline.tsv; just eval-compare <run> compares one
 ```
 
 ## Verification

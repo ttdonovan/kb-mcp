@@ -1,5 +1,5 @@
 ---
-description: "Read to install kb and kb-mcp: prebuilt release binaries and how to verify them, building a release from its tag, and building from a clone with or without hybrid search"
+description: "Read to install kb and kb-mcp: prebuilt release binaries and how to verify them, building a release from its tag, and building from a clone"
 ---
 
 # Installation
@@ -34,8 +34,6 @@ just install                                  # both binaries
 cargo install --path crates/kb-cli            # kb only
 cargo install --path crates/kb-mcp-server     # kb-mcp only
 ```
-
-For semantic search, add `--features hybrid` to each `cargo install`; it also needs a local embedding model, see [Hybrid Search](hybrid-search.md).
 
 ## Next
 

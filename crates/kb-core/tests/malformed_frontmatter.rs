@@ -2,7 +2,7 @@
 //! `kb_health` then reported the document as missing `created`, `updated` and
 //! tags, pointing at the wrong fix (issue #27). It is now reported on its own.
 
-use kb_core::config::{IndexNames, ResolvedCollection};
+use kb_core::config::ResolvedCollection;
 use kb_core::format::format_health;
 use kb_core::index::Index;
 
@@ -29,7 +29,6 @@ fn health_reports_malformed_frontmatter_instead_of_missing_fields() {
         description: "Notes".to_string(),
         writable: false,
         sections: vec![],
-        index_names: IndexNames::Path,
         exclude: kb_core::config::Exclude::default(),
     };
     let index = Index::build(&[collection]);

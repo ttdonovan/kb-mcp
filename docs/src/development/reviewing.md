@@ -18,7 +18,7 @@ A branch that changes both gets both. A reviewer advises; it does not approve. T
 1. **The hard rules** (`CLAUDE.md`): no hardcoded paths or project values; every MCP tool has a CLI command with the same parameters and defaults; `get_document` reads from disk; `kb_write` writes only to a writable collection and never outside it; kb-core does not depend on rmcp, schemars or clap.
 2. **The shared output contract:** the tool and the CLI print through the same `kb_core::format` function.
 3. **The public interface** (`CONTRIBUTING.md`, Versioning): a change to a tool, the JSON output, a CLI command, a `collections.ron` field, an environment variable or the config resolution order is breaking, and its commit says so with `!`.
-4. **The index:** `.mv2` stores and `.hashes` sidecars are written to a temporary file and renamed into place; a live store is never deleted or truncated; a server that only reads opens read-only. Two processes sharing a cache dir must not corrupt or lose an index.
+4. **The index:** the search index is rebuilt from the documents whenever they change, and a rebuild replaces it whole, so a search never sees a half-built index or a document's old text.
 5. **The MCP transport:** nothing but the protocol goes to stdout in `kb-mcp`; logs go to stderr through `tracing`.
 6. **Failure handling:** no new `unwrap()`, `expect()` or `panic!` outside tests; an error a user can act on says what to do.
 7. **Tests:** a behaviour change comes with a test that fails without it.
@@ -39,9 +39,9 @@ A branch that changes both gets both. A reviewer advises; it does not approve. T
 
 | A change to | Goes with |
 |---|---|
-| `crates/kb-mcp-server/src/tools/` | `docs/src/reference/tools.md`, the Tools table in `README.md`, the instructions in `server.rs`, the tool count and tree in `CLAUDE.md`, and `plugins/kb-mcp/skills/kb-mcp/SKILL.md` if agents use it differently |
+| `crates/kb-mcp-server/src/tools/` | `docs/src/reference/tools.md`, the Tools table in `README.md`, the instructions in `server.rs`, the tool count and tree in `CLAUDE.md`, and the search skill, `crates/kb-core/skills/search/SKILL.md`, if agents use it differently |
 | `crates/kb-cli/src/main.rs` | `docs/src/usage/cli.md`, the CLI section of `README.md` |
-| `crates/kb-core/src/config.rs` | `docs/src/reference/ron-schema.md`, `docs/src/usage/configuration.md`, `collections.example.ron`, the Configuration section of `README.md`, the user skill |
+| `crates/kb-core/src/config.rs` | `docs/src/reference/ron-schema.md`, `docs/src/usage/configuration.md`, `collections.example.ron`, the Configuration section of `README.md`, the plugin's skill (`plugins/kb-mcp/skills/setup/SKILL.md`) |
 | `crates/kb-core/src/store.rs`, `search.rs`, `index.rs` | `docs/src/development/architecture.md` |
 | `justfile` | the commands in `CLAUDE.md`, the Development section of `README.md` |
 | `.github/workflows/release-binaries.yml` | `docs/src/usage/installation.md`, the Install section of `README.md` |

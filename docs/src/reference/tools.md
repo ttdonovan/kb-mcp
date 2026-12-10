@@ -14,13 +14,14 @@ List all collections and their sections with document counts and descriptions.
 
 ## search
 
-Full-text search across the knowledge base using BM25 ranking.
+Full-text search across the knowledge base using BM25 ranking, over each
+document's title, frontmatter `description` and `tags`, and body.
 
 **Parameters:**
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| `query` | String | Yes | Search query (supports phrases and boolean operators) |
+| `query` | String | Yes | Search query. A page matches any of the words and ranks higher the more it matches. Supports phrases (`"exact match"`), `+word` to require a word, `-word` to exclude one, and `AND`, `OR` |
 | `collection` | String | No | Filter by collection name |
 | `scope` | String | No | Filter by section prefix |
 | `max_results` | Number | No | Maximum results (default: 10) |
@@ -163,9 +164,10 @@ frontmatter fields, and is not also listed under `missing_created`,
 
 ## reindex
 
-Rebuild the search index from all collections on disk. Use after editing
-documents mid-session. Note: search now auto-detects new files via directory
-mtime checks, so `reindex` is mainly needed after in-place content edits.
+Rescan every collection on disk and rebuild the in-memory search index.
+`search` already rebuilds it when a collection's directory has files added
+or removed, so `reindex` is needed after editing a file's content, or adding
+one in a subdirectory, mid-session.
 
 **Parameters:** None
 

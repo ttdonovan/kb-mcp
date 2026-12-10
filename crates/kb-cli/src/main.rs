@@ -14,6 +14,7 @@ use kb_core::AppContext;
 use kb_core::config::ResolvedCollection;
 use kb_core::format;
 use kb_core::index::Index;
+use kb_core::search::SearchEngine;
 use kb_core::types::Document;
 
 #[derive(Parser)]
@@ -93,6 +94,8 @@ enum Command {
     },
     /// Rebuild the search index from disk
     Reindex,
+    /// Print the `search` skill the MCP server serves: how an agent uses the tools
+    Skill,
     /// Vault summary — coverage, gaps, recent additions
     Digest {
         /// Filter to a specific collection
@@ -142,6 +145,11 @@ enum Command {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // The skill is built in, so printing it needs no config.
+    if matches!(cli.command, Command::Skill) {
+        print!("{}", kb_core::skill::SKILL_MD);
+        return ExitCode::SUCCESS;
+    }
     let ctx = match kb_core::init(cli.config.as_deref()) {
         Ok(ctx) => ctx,
         Err(e) => {
@@ -174,7 +182,9 @@ fn run(command: Command, ctx: &AppContext) -> Result<(), String> {
             scope,
             max_results,
         } => {
-            let results = ctx.search_engine.search(
+            let engine = SearchEngine::build(&index.documents)
+                .map_err(|e| format!("Failed to build the search index: {e:#}"))?;
+            let results = engine.search(
                 &index.documents,
                 &query,
                 collection.as_deref(),
@@ -215,6 +225,7 @@ fn run(command: Command, ctx: &AppContext) -> Result<(), String> {
             },
         )?,
         Command::Reindex => reindex(ctx)?,
+        Command::Skill => print!("{}", kb_core::skill::SKILL_MD),
         Command::Digest { collection } => println!(
             "{}",
             format::format_digest(&index.documents, &index.sections, collection.as_deref())
@@ -359,40 +370,14 @@ fn write(collections: &[ResolvedCollection], args: &WriteArgs) -> Result<(), Str
 }
 
 fn reindex(ctx: &AppContext) -> Result<(), String> {
-    let new_index = Index::build(&ctx.collections);
-
-    // Explicit reindex forces a full store rebuild — clearing each
-    // store and sidecar repairs state that incremental sync (which
-    // trusts the sidecar hashes) can never fix. Matches the MCP
-    // server's reindex tool.
-    let mut total_changes: usize = 0;
-    for collection in &ctx.collections {
-        kb_core::store::clear_collection_store(&ctx.cache_dir, collection)
-            .map_err(|e| format!("Failed to clear store for '{}': {}", collection.name, e))?;
-
-        let current_hashes = new_index
-            .content_hashes
-            .get(&collection.name)
-            .cloned()
-            .unwrap_or_default();
-
-        let (_, changes) = kb_core::store::sync_collection(
-            &ctx.cache_dir,
-            collection,
-            &current_hashes,
-            &new_index.documents,
-            #[cfg(feature = "hybrid")]
-            &ctx.embedder,
-        )
-        .map_err(|e| format!("Failed to sync collection '{}': {}", collection.name, e))?;
-        total_changes = total_changes.saturating_add(changes);
-    }
+    // The CLI keeps no index between runs; this checks that every collection scans and indexes.
+    SearchEngine::build(&ctx.index.documents)
+        .map_err(|e| format!("Failed to build the search index: {e:#}"))?;
 
     println!(
-        "Reindexed {} documents across {} sections ({} changes synced)",
-        new_index.documents.len(),
-        new_index.sections.len(),
-        total_changes
+        "Reindexed {} documents across {} sections",
+        ctx.index.documents.len(),
+        ctx.index.sections.len()
     );
     Ok(())
 }

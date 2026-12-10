@@ -32,7 +32,7 @@ test:
 fmt:
     @cargo fmt --all
 
-# The CI gate: fmt, clippy (BM25 + hybrid), tests, shellcheck, cargo audit, crate age
+# The CI gate: fmt, clippy, tests, shellcheck, cargo audit, crate age
 ci:
     @scripts/ci/check.sh
 
@@ -67,6 +67,21 @@ plugin-validate:
     claude plugin validate ./plugins/kb-mcp
     claude plugin validate ./plugins/kb-mcp-dev
 
+# Run the kb-mcp plugin's evals, spending API tokens (by hand only), e.g. `just eval --case answer-from-kb --runs 1`; `just eval --without-skill` is the baseline
+[positional-arguments]
+eval *args:
+    @scripts/evals/run.sh "$@"
+
+# Write or replace evals/kb-mcp/baseline.tsv's rows from a finished run, at HEAD or the commit it measured: `just eval-baseline target/evals/<time>-<arm> [commit]`
+[positional-arguments]
+eval-baseline run *commit:
+    @scripts/evals/baseline.sh write "$@"
+
+# Print each case's baseline beside a run's counts, flagging rows that may be stale: `just eval-compare target/evals/<time>-<arm> [base]`
+[positional-arguments]
+eval-compare run *base:
+    @scripts/evals/baseline.sh compare "$@"
+
 # Start Claude Code with the kb-mcp-dev plugin loaded, e.g. `just claude --resume`
 [positional-arguments]
 claude *args:
@@ -92,13 +107,9 @@ search query:
 # Agent
 # =============================================================================
 
-# Build researcher container image (BM25 only)
+# Build researcher container image
 agent-build:
     @docker compose --profile dev build
-
-# Build researcher container with hybrid search (BM25 + vector)
-agent-build-hybrid:
-    @docker compose --profile dev build --build-arg KB_MCP_FEATURES=hybrid
 
 # Interactive research session
 agent-research:

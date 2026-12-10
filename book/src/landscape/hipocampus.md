@@ -37,7 +37,7 @@ awareness of what they know.
 |--------|-----------|--------|
 | **Primary use** | Agent session memory | Curated knowledge base |
 | **Data model** | Daily logs → compacted summaries | Markdown collections indexed for search |
-| **Search** | qmd (BM25 + vector) | memvid-core (BM25 + optional vector) |
+| **Search** | qmd (BM25 + vector) | Tantivy BM25, in memory |
 | **Write pattern** | Continuous (daily logs, auto-compaction) | On-demand (kb_write, manual curation) |
 | **MCP support** | No (skill-based) | Yes (stdio transport) |
 

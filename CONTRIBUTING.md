@@ -9,7 +9,7 @@
 
 ## Workflow
 
-Run `just` to list recipes. Before opening a pull request, run `just ci`: the same gate as CI (`scripts/ci/check.sh`), which checks formatting, runs clippy with warnings as errors on both the default and `hybrid` builds, runs the tests and shellcheck, checks advisories with `cargo audit`, and fails if any dependency in `Cargo.lock` is less than 7 days old (`scripts/ci/crate-age.sh`). Run `just docs check` or `just book check` if a book changed (see `docs/CLAUDE.md` and `book/CLAUDE.md`), and `just plugin-validate` if a plugin changed.
+Run `just` to list recipes. Before opening a pull request, run `just ci`: the same gate as CI (`scripts/ci/check.sh`), which checks formatting, runs clippy with warnings as errors, runs the tests and shellcheck, checks advisories with `cargo audit`, and fails if any dependency in `Cargo.lock` is less than 7 days old (`scripts/ci/crate-age.sh`). Run `just docs check` or `just book check` if a book changed (see `docs/CLAUDE.md` and `book/CLAUDE.md`), and `just plugin-validate` if a plugin changed.
 
 With Claude Code, `just claude` loads the `kb-mcp-dev` plugin: `/kb-mcp-dev:review-code` and `/kb-mcp-dev:review-docs` hand a branch to a read-only reviewer (see `docs/src/development/reviewing.md`).
 
@@ -42,9 +42,9 @@ The project follows [Semantic Versioning](https://semver.org/), with one version
 - the JSON output shared by the tools and the CLI (`kb_core::format`)
 - the `kb` CLI: commands, flags and their defaults
 - `collections.ron`: fields, their meaning and their defaults
-- environment variables (`KB_MCP_CONFIG`, `KB_MCP_CACHE_DIR`) and the config resolution order
+- environment variables (`KB_MCP_CONFIG`) and the config resolution order
 
-A change to the index files in `cache_dir` is not breaking if kb-mcp rebuilds them on its own. Adding an optional field, parameter, tool or command is not breaking.
+Adding an optional field, parameter, tool or command is not breaking.
 
 While the version is `0.x`, a breaking change bumps the minor version (`0.4.0` to `0.5.0`) and anything else bumps the patch version.
 
