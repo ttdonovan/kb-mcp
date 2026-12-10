@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.4.0](https://github.com/ttdonovan/kb-mcp/compare/v0.3.2...v0.4.0) - 2026-12-10
+
+### Added
+
+- serve a search skill from the MCP server over the Skills extension, and keep setup as the plugin's skill.
+- [**breaking**] search with an in-memory tantivy index instead of memvid-core, so every word of a page is searchable and an edited page loses its old text.
+
+### Fixed
+
+- match a page that has any of the query's words, ranking it higher the more it has, so a question in plain words finds pages.
+- search a page's frontmatter description and tags, weighted above its body, so a page is found by the words that summarize it.
+
+### Other
+
+- *(deps)* bump anyhow to 1.0.105, clap to 4.6.10, globset to 0.4.22, regex to 1.13.2 and rmcp to 3.12.0, pinning jiff and rmcp-macros to releases at least 7 days old.
+- build the search index only for kb search and kb reindex, so the other CLI commands pay only the scan.
+
 ## [0.3.2](https://github.com/ttdonovan/kb-mcp/compare/v0.3.1...v0.3.2) - 2026-11-25
 
 ### Added
