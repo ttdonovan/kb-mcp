@@ -94,6 +94,8 @@ enum Command {
     },
     /// Rebuild the search index from disk
     Reindex,
+    /// Print the `search` skill the MCP server serves: how an agent uses the tools
+    Skill,
     /// Vault summary — coverage, gaps, recent additions
     Digest {
         /// Filter to a specific collection
@@ -143,6 +145,11 @@ enum Command {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // The skill is built in, so printing it needs no config.
+    if matches!(cli.command, Command::Skill) {
+        print!("{}", kb_core::skill::SKILL_MD);
+        return ExitCode::SUCCESS;
+    }
     let ctx = match kb_core::init(cli.config.as_deref()) {
         Ok(ctx) => ctx,
         Err(e) => {
@@ -218,6 +225,7 @@ fn run(command: Command, ctx: &AppContext) -> Result<(), String> {
             },
         )?,
         Command::Reindex => reindex(ctx)?,
+        Command::Skill => print!("{}", kb_core::skill::SKILL_MD),
         Command::Digest { collection } => println!(
             "{}",
             format::format_digest(&index.documents, &index.sections, collection.as_deref())

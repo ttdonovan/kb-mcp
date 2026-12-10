@@ -151,6 +151,7 @@ kb get-document --path "concepts/mcp-server-pattern.md"
 kb context --path "concepts/mcp-server-pattern.md"
 kb write --collection notes --title "My Note" --body "Content here"
 kb reindex
+kb skill      # the search skill the MCP server serves
 ```
 
 ## Documentation
@@ -170,14 +171,14 @@ just book         # build the product book into target/book/html/ (also: serve, 
 
 ## Claude Code Plugin
 
-The `kb-mcp` plugin teaches Claude Code to search and read a knowledge base through kb-mcp's tools, and to set kb-mcp up for a project:
+The `kb-mcp` plugin teaches Claude Code to set kb-mcp up for a project, with its `setup` skill:
 
 ```sh
 claude plugin marketplace add ttdonovan/kb-mcp
 claude plugin install kb-mcp@kb-mcp
 ```
 
-It adds a skill, not the server: register `kb-mcp` in each project's `.mcp.json` as above. See [Claude Code Plugins](https://ttdonovan.github.io/kb-mcp/development/plugins.html).
+It adds a skill, not the server: register `kb-mcp` in each project's `.mcp.json` as above. How to use the tools is a skill the server serves itself, `search` (Claude Code lists it as `kb:search`), so it reaches every client that connects, with or without the plugin. See [Claude Code Plugins](https://ttdonovan.github.io/kb-mcp/development/plugins.html).
 
 ## Researcher Agent
 

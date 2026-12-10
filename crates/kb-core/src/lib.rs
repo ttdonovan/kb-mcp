@@ -9,6 +9,7 @@ pub mod format;
 pub mod index;
 pub mod query;
 pub mod search;
+pub mod skill;
 pub mod types;
 pub mod write;
 

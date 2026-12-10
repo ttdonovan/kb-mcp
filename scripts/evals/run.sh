@@ -30,7 +30,13 @@ chmod +x "$tmp/bin/kb-mcp-eval"
 
 plugin="$tmp/kb-mcp"
 cp -R "$root/plugins/kb-mcp" "$plugin"
-[[ "$arm" == without-skill ]] && rm -rf "$plugin/skills"
+# The server's search skill is not loaded in headless runs, so the with-skill arm ships the same file as a plugin skill.
+if [[ "$arm" == without-skill ]]; then
+    rm -rf "$plugin/skills"
+else
+    mkdir "$plugin/skills/search"
+    cp "$root/crates/kb-core/skills/search/SKILL.md" "$plugin/skills/search/SKILL.md"
+fi
 manifest="$plugin/.claude-plugin/plugin.json"
 jq --arg cmd "$tmp/bin/kb-mcp-eval" '.mcpServers = {kb: {command: $cmd}}' "$manifest" >"$manifest.new"
 mv "$manifest.new" "$manifest"

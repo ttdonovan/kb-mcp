@@ -18,6 +18,7 @@ kb-mcp/
 ├── collections.example.ron          # Template for users
 ├── crates/
 │   ├── kb-core/                     # Shared library (no rmcp/clap deps)
+│   │   ├── skills/search/SKILL.md   # The search skill, built into both binaries
 │   │   └── src/
 │   │       ├── lib.rs               # AppContext, init(), re-exports
 │   │       ├── types.rs             # Document, Section
@@ -26,6 +27,7 @@ kb-mcp/
 │   │       ├── search.rs            # Tantivy BM25 search engine, in memory
 │   │       ├── format.rs            # JSON output formatting (shared contract)
 │   │       ├── query.rs             # matches_query() for frontmatter filtering
+│   │       ├── skill.rs             # The search skill's bytes and frontmatter
 │   │       └── write.rs             # slugify_title(), find_available_path()
 │   ├── kb-cli/                      # CLI binary (installs as `kb`)
 │   │   └── src/
@@ -34,6 +36,7 @@ kb-mcp/
 │       └── src/
 │           ├── main.rs              # MCP stdio server startup
 │           ├── server.rs            # KbMcpServer, auto-reindex, ServerHandler
+│           ├── skill.rs             # Serves the search skill (MCP Skills extension)
 │           └── tools/               # One file per tool (rmcp wrappers)
 │               ├── mod.rs           # Router composition
 │               ├── sections.rs      # list_sections

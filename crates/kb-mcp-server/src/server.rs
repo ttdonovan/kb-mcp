@@ -8,14 +8,20 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rmcp::ServerHandler;
-use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
+use rmcp::model::{
+    GetSkillRequestParams, GetSkillResult, Implementation, ListResourcesResult, ListSkillsResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ServerCapabilities,
+    ServerConfig,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler};
 use tokio::sync::RwLock;
 
 use kb_core::config::ResolvedCollection;
 use kb_core::index::Index;
 use kb_core::search::SearchEngine;
 
+use crate::skill::ServedSkill;
 use crate::tools;
 
 /// Minimum seconds between auto-reindex checks. Prevents redundant filesystem
@@ -27,6 +33,7 @@ pub struct KbMcpServer {
     pub(crate) index: Arc<RwLock<Index>>,
     pub(crate) search_engine: Arc<SearchEngine>,
     pub(crate) collections: Arc<Vec<ResolvedCollection>>,
+    skill: Arc<ServedSkill>,
     /// Epoch seconds of the last auto-reindex. Used for debounce.
     last_auto_reindex: Arc<AtomicU64>,
     tool_router: rmcp::handler::server::router::tool::ToolRouter<Self>,
@@ -37,11 +44,13 @@ impl KbMcpServer {
         index: Index,
         search_engine: SearchEngine,
         collections: Vec<ResolvedCollection>,
+        skill: ServedSkill,
     ) -> Self {
         Self {
             index: Arc::new(RwLock::new(index)),
             search_engine: Arc::new(search_engine),
             collections: Arc::new(collections),
+            skill: Arc::new(skill),
             last_auto_reindex: Arc::new(AtomicU64::new(0)),
             tool_router: tools::combined_router(),
         }
@@ -107,10 +116,16 @@ impl KbMcpServer {
 )]
 impl ServerHandler for KbMcpServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("kb-mcp", env!("CARGO_PKG_VERSION")))
-            .with_instructions(
-                "Knowledge base MCP server. Use list_sections to discover content areas, \
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_skills()
+                .build(),
+        )
+        .with_server_info(Implementation::new("kb-mcp", env!("CARGO_PKG_VERSION")))
+        .with_instructions(
+            "Knowledge base MCP server. Use list_sections to discover content areas, \
                  search to find documents, get_document to retrieve full content, \
                  kb_context for token-efficient briefings, kb_write to create notes, \
                  reindex to refresh after adding new files, kb_digest for vault summary \
@@ -118,7 +133,39 @@ impl ServerHandler for KbMcpServer {
                  kb_export to export vault as a single markdown document, \
                  and kb_health for document quality diagnostics (malformed or missing frontmatter, \
                  stale content, stubs, orphans, broken wiki-links)."
-                    .to_string(),
-            )
+                .to_string(),
+        )
+    }
+
+    async fn list_skills(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListSkillsResult, ErrorData> {
+        Ok(self.skill.list_skills())
+    }
+
+    async fn get_skill(
+        &self,
+        request: GetSkillRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetSkillResult, ErrorData> {
+        self.skill.get_skill(&request.uri)
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(self.skill.list_resources())
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        self.skill.read_resource(&request.uri).map(Into::into)
     }
 }

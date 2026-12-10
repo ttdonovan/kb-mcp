@@ -46,3 +46,9 @@ A typical agent session:
 4. Call `get_document` only on documents worth reading in full
 5. Call `kb_write` to capture new knowledge (writable collections only)
 6. Call `reindex` after editing a file mid-session
+
+## The search skill
+
+kb-mcp serves this workflow as a skill, `search`, through MCP's [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) (SEP-2640), so a client that connects to the server can load it with no plugin installed. The server declares the `resources` capability and the `io.modelcontextprotocol/skills` extension, lists the skill with `skills/list` and `skills/get` at `skill://search/SKILL.md`, with that one file's SHA-256 digest and size, and serves the file with `resources/read`. An unknown skill or file is error `-32602`.
+
+The file is built into the binary, so it always describes the tools of the server that serves it; `kb skill` prints the same bytes. Claude Code (v2.1.331 or later, in public beta) lists it as `<server>:search`, after the key the server is registered under, such as `kb:search`, and loads it when a task needs it; it is not loaded in `claude -p` runs. A client without the extension ignores it and still has the server's instructions.

@@ -4,6 +4,7 @@
 //! binary with zero arguments. For CLI usage, use the `kb` binary instead.
 
 mod server;
+mod skill;
 mod tools;
 
 use rmcp::ServiceExt;
@@ -41,7 +42,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let search_engine = kb_core::search::SearchEngine::build(&ctx.index.documents)?;
-    let server = KbMcpServer::new(ctx.index, search_engine, ctx.collections);
+    let server = KbMcpServer::new(
+        ctx.index,
+        search_engine,
+        ctx.collections,
+        skill::ServedSkill::new()?,
+    );
     let service = server.serve(stdio()).await?;
     service.waiting().await?;
 

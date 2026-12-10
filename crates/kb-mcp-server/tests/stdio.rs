@@ -33,7 +33,6 @@ impl Server {
     fn start(root: &Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_kb-mcp"))
             .env("KB_MCP_CONFIG", root.join("collections.ron"))
-            .env("KB_MCP_CACHE_DIR", root.join("cache"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -86,8 +85,8 @@ impl Drop for Server {
     }
 }
 
-fn setup() -> PathBuf {
-    let root = std::env::temp_dir().join(format!("kb-mcp-stdio-{}", std::process::id()));
+fn setup(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("kb-mcp-stdio-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("notes/guides")).unwrap();
     std::fs::write(root.join("collections.ron"), RON).unwrap();
@@ -107,7 +106,7 @@ fn text_json(result: &Value) -> Value {
 
 #[test]
 fn stdio_round_trip() {
-    let root = setup();
+    let root = setup("tools");
     let mut server = Server::start(&root);
 
     let init = server.request(
@@ -212,6 +211,53 @@ fn stdio_round_trip() {
         &json!({"collection": "notes", "title": "x", "body": "y"}),
     );
     assert_eq!(read_only["isError"], true);
+
+    drop(server);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The `search` skill over the Skills extension, as a 2026-07-28 client reaches it: stateless, each
+/// request carrying the protocol version in `_meta`.
+#[test]
+fn the_search_skill_is_served() {
+    let root = setup("skill");
+    let mut server = Server::start(&root);
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+
+    let discover = server.request(1, "server/discover", &json!({"_meta": meta}));
+    let capabilities = &discover["result"]["capabilities"];
+    assert!(capabilities["resources"].is_object());
+    assert!(capabilities["extensions"]["io.modelcontextprotocol/skills"].is_object());
+
+    let listed = server.request(2, "skills/list", &json!({"_meta": meta}));
+    let skills = listed["result"]["skills"].as_array().unwrap();
+    assert_eq!(skills.len(), 1);
+    let skill = &skills[0];
+    assert_eq!(skill["uri"], "skill://search/SKILL.md");
+    assert_eq!(skill["frontmatter"]["name"], "search");
+
+    let read = server.request(
+        3,
+        "resources/read",
+        &json!({"uri": "skill://search/SKILL.md", "_meta": meta}),
+    );
+    let text = read["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("---\nname: search\n"));
+    // A client checks the bytes it reads against the listed digest and size before loading them.
+    let file = &skill["resources"][0];
+    assert_eq!(file["uri"], "skill://search/SKILL.md");
+    assert_eq!(file["digest"], rmcp::model::sha256_digest(text.as_bytes()));
+    assert_eq!(file["size"], text.len());
+
+    let unknown = server.request(
+        4,
+        "skills/get",
+        &json!({"uri": "skill://other/SKILL.md", "_meta": meta}),
+    );
+    assert_eq!(unknown["error"]["code"], -32602);
 
     drop(server);
     let _ = std::fs::remove_dir_all(&root);

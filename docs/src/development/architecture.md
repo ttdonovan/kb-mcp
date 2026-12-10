@@ -63,12 +63,14 @@ crates/
 │   ├── search.rs    BM25 search engine (tantivy, in memory)
 │   ├── format.rs    JSON output structs and serialization helpers
 │   ├── query.rs     Frontmatter filtering logic (shared between CLI and MCP)
+│   ├── skill.rs     The search skill (skills/search/SKILL.md), built in
 │   └── write.rs     slugify_title, find_available_path (shared utilities)
 ├── kb-cli/src/
 │   └── main.rs      Clap parser and CLI command dispatch → kb_core::* calls
 └── kb-mcp-server/src/
     ├── main.rs      MCP stdio server startup
     ├── server.rs    KbMcpServer struct, auto-reindex, ServerHandler impl
+    ├── skill.rs     Serves the search skill over the MCP Skills extension
     └── tools/
         ├── mod.rs       Router composition (sections + documents + search + ...)
         ├── sections.rs  list_sections — collection/section inventory
