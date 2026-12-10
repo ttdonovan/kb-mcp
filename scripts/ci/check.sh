@@ -9,4 +9,5 @@ cargo test --workspace --locked
 shellcheck scripts/ci/*.sh scripts/evals/*.sh plugins/*/scripts/*.sh
 shellcheck -x -P SCRIPTDIR evals/*/_fixture/*.sh evals/*/*/seed.sh
 cargo audit
+scripts/ci/audit-review.sh .cargo/audit.toml
 scripts/ci/crate-age.sh

@@ -13,7 +13,7 @@ Run `just` to list recipes. Before opening a pull request, run `just ci`: the sa
 
 With Claude Code, `just claude` loads the `kb-mcp-dev` plugin: `/kb-mcp-dev:review-code` and `/kb-mcp-dev:review-docs` hand a branch to a read-only reviewer (see `docs/src/development/reviewing.md`).
 
-`cargo audit` skips the advisories listed in `.cargo/audit.toml`, each with the reason it does not apply. Remove an entry once its fix lands.
+`cargo audit` skips the advisories listed in `.cargo/audit.toml`, each with the reason it does not apply. Remove an entry once its fix lands. While the file ignores any, it needs a `# review-by: YYYY-MM-DD` line: `scripts/ci/audit-review.sh` fails the gate after that date, so an ignore cannot outlive its reason; bump the crate and remove the entries, or set a new date with the reason.
 
 See `CLAUDE.md` for the architecture, the hard rules (every MCP tool has a CLI equivalent, `kb-core` has no transport dependencies) and how to add a tool.
 
