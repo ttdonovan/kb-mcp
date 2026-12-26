@@ -49,6 +49,12 @@ directories to index.
 | `writable` | Bool | No | Allow `kb_write` to create files (default: `false`) |
 | `sections` | List | No | Section definitions for this collection |
 | `exclude` | List | No | Glob patterns, relative to the collection root, for files and directories not to index, such as an mdBook's `"SUMMARY.md"`. `*` and `?` stop at `/` and `**` crosses directories, so `"**/SUMMARY.md"` matches at any depth; a matched directory is skipped whole. Unlike `.gitignore`, a pattern without `/` matches only at the root, and matching is case-sensitive; a trailing `/` is ignored. `kb_write` refuses a file the patterns would exclude. An invalid pattern fails startup (default: `[]`) |
+| `language` | String | No | The stemmer language for this collection's search fields, so other forms of a word are found in a non-English collection. One of `arabic`, `danish`, `dutch`, `english`, `finnish`, `french`, `german`, `greek`, `hungarian`, `italian`, `norwegian`, `portuguese`, `romanian`, `russian`, `spanish`, `swedish`, `tamil`, `turkish`. An unknown value fails startup and names the allowed values (default: `english`) |
+| `max_token_bytes` | Number | No | Token-length limit in UTF-8 bytes; tokens of this length or longer are not indexed or queried. `40`, tantivy's built-in `en_stem` value, is the default so English collections behave as before; scripts that encode words in two or three bytes per character (Russian, Greek, Tamil, and the rest) may need a larger value. `0` fails startup (default: `40`) |
+
+`language` applies to the whole collection and every file in it, not per file or per word: put different languages in different collections when per-language stemming matters. `max_token_bytes` counts UTF-8 bytes, not characters, so a 23-character Russian word is 46 bytes. The full details are in the [RON schema](../reference/ron-schema.md).
+
+`SimpleTokenizer` splits on combining marks, which limits Tamil: a word ending in the virama (`வீடுகள்`) is tokenized without that mark and is not stemmed.
 
 ### Section Fields
 

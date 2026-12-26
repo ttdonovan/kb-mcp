@@ -5,6 +5,7 @@
 use kb_core::config::ResolvedCollection;
 use kb_core::format::format_health;
 use kb_core::index::Index;
+use kb_core::search::{DEFAULT_MAX_TOKEN_BYTES, Language};
 
 #[test]
 fn health_reports_malformed_frontmatter_instead_of_missing_fields() {
@@ -30,6 +31,8 @@ fn health_reports_malformed_frontmatter_instead_of_missing_fields() {
         writable: false,
         sections: vec![],
         exclude: kb_core::config::Exclude::default(),
+        language: Language::English,
+        max_token_bytes: DEFAULT_MAX_TOKEN_BYTES,
     };
     let index = Index::build(&[collection]);
 

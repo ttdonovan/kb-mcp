@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 
 use kb_core::config::{Exclude, ResolvedCollection};
+use kb_core::search::{DEFAULT_MAX_TOKEN_BYTES, Language};
 use kb_core::write::{file_name, find_available_path, target_dir, write_new};
 
 /// A writable collection `notes` inside `root`, with `root/outside/` beside it.
@@ -26,6 +27,8 @@ fn fixture(test_name: &str) -> (PathBuf, ResolvedCollection) {
         writable: true,
         sections: vec![],
         exclude: Exclude::default(),
+        language: Language::English,
+        max_token_bytes: DEFAULT_MAX_TOKEN_BYTES,
     };
     (root, collection)
 }

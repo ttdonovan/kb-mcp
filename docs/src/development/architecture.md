@@ -103,6 +103,8 @@ erDiagram
         string description
         bool writable
         list exclude
+        string language
+        number max_token_bytes
     }
     SectionDef {
         string prefix
@@ -127,6 +129,8 @@ collections.ron
         ├── description: String   shown in list_sections
         ├── writable: bool        enables kb_write
         ├── exclude: String[]     globs not to index, relative to path
+        ├── language: String      stemmer language for search (default english)
+        ├── max_token_bytes: Number token-length limit, UTF-8 bytes (default 40)
         └── sections: SectionDef[]
               ├── prefix: String      matches first subdirectory
               └── description: String shown in list_sections
@@ -299,14 +303,27 @@ several times the scan (5,000 pages: 0.5 s to scan, 3.1 s to index), which
 `kb get-document` and the other commands should not pay.
 
 - **Fields:** `title`, the frontmatter `description` and `tags`, and
-  `body`, stemmed (`en_stem`) with positions for phrase queries. A match
-  counts double in the title and one and a half times in the description
-  or tags, against the body. `collection` and `path`, stored, map a hit
-  back to its document.
+  `body`, stemmed with positions for phrase queries. Tantivy fixes a
+  tokenizer on the schema field, not on the document, so each distinct
+  `(language, max_token_bytes)` pair from the collections gets its own set
+  of text fields and analyzer; a document is indexed into its
+  collection's fields, and a token of `max_token_bytes` UTF-8 bytes or
+  more is dropped. The language is per collection, so a page mixing
+  languages is stemmed once, in its collection's language: foreign
+  words do not get a stemmer of their own. A match counts double in
+  the title and one and a half times in the description or tags,
+  against the body. `collection` and `path`, stored, map a hit back
+  to its document.
 - **Query:** words are ORed, so a page matching more of them ranks
   higher and one missing word does not empty the results; `+word`,
   `-word`, `AND`, `OR` and phrases follow tantivy's query syntax, and a
-  query that does not parse is read as plain words.
+  query that does not parse is read as plain words. `title:`,
+  `description:`, `tags:` and `body:` are aliases: each expands to a
+  should-clause over the matching fields of every key the search
+  selects, so `title:word` reaches each searched collection's language
+  rather than only the default key's `title`. A filtered search
+  parses the query with the collection's fields alone; unfiltered, with
+  every collection's.
 - **One result per document:** each document is one tantivy document, so
   a long page is indexed whole and ranks once.
 - **Filters:** `collection` and `scope` apply after ranking.

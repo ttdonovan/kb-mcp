@@ -18,7 +18,7 @@ agent can query — no cloud services, no databases, no infrastructure.
 
 ## Search
 
-BM25 keyword search with stemming and phrases, powered by
+BM25 keyword search with per-collection stemming and phrases, powered by
 [Tantivy](https://github.com/quickwit-oss/tantivy) and held in memory: the
 index is built from your markdown when kb-mcp starts, so there is nothing
 to cache, sync or clear. Every word of every page is searchable. Ideal for

@@ -92,6 +92,8 @@ Create a `collections.ron` in your project root (or `~/.config/kb-mcp/collection
 
 Collection paths resolve relative to the config file's location. The search index is built in memory at start; nothing is cached on disk.
 
+A collection can name a `language` to stem its search fields in that language, so other forms of a word are found in a non-English collection (`language: "russian"`), and can set `max_token_bytes`: tokens of that length or longer, in UTF-8 bytes, are dropped (default `40`). The language applies to the whole collection, not per file or word. The allowed languages and both fields' details are in the [configuration](https://ttdonovan.github.io/kb-mcp/usage/configuration.html) and [RON schema](https://ttdonovan.github.io/kb-mcp/reference/ron-schema.html) chapters.
+
 ### Config resolution order
 
 1. `--config <path>` CLI flag

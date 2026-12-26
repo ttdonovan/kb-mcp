@@ -7,9 +7,11 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
+
+use crate::search::{DEFAULT_MAX_TOKEN_BYTES, Language};
 
 /// Raw configuration as deserialized from `collections.ron`.
 ///
@@ -35,6 +37,16 @@ pub struct CollectionDef {
     /// directories not to index (e.g. an mdBook's `SUMMARY.md`).
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// The stemmer language for this collection's search fields. Kept raw so
+    /// an unknown value can fail resolution with the collection's name and the
+    /// allowed values, rather than as a RON parse error naming no collection.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// The long-token cutoff in UTF-8 bytes. Kept raw so `0` can fail
+    /// resolution with the collection's name rather than silently indexing
+    /// nothing, as tantivy's `RemoveLongFilter::limit(0)` would.
+    #[serde(default)]
+    pub max_token_bytes: Option<usize>,
 }
 
 /// Maps a directory prefix to a human-readable description for `list_sections` output.
@@ -58,6 +70,11 @@ pub struct ResolvedCollection {
     pub writable: bool,
     pub sections: Vec<SectionDef>,
     pub exclude: Exclude,
+    /// The stemmer language this collection's search fields use.
+    pub language: Language,
+    /// The token-length cutoff in UTF-8 bytes: tokens this many bytes long or
+    /// longer are not indexed or queried.
+    pub max_token_bytes: usize,
 }
 
 /// A collection's compiled `exclude` patterns. Compiled once at config load,
@@ -110,11 +127,30 @@ impl Exclude {
 }
 
 impl Config {
+    /// Parse a RON config, with the `IMPLICIT_SOME` extension on.
+    ///
+    /// Without it RON requires the `Some(...)` wrapper on every `Option`
+    /// field, which would make the optional collection fields read as
+    /// `language: Some("russian")` rather than `language: "russian"`.
+    /// The extension only affects values where serde expects an option, and
+    /// every field before the optional ones is a plain type, so configs that
+    /// parsed before still parse.
+    ///
+    /// # Errors
+    ///
+    /// The string is not valid RON for a `Config`.
+    pub fn from_ron(ron: &str) -> Result<Self> {
+        let options = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        options.from_str(ron).map_err(Into::into)
+    }
+
     /// Resolve relative paths against the config file's parent directory.
     ///
     /// # Errors
     ///
-    /// A collection's `exclude` pattern is not a valid glob.
+    /// A collection's `exclude` pattern is not a valid glob, its `language`
+    /// names no stemmer, or its `max_token_bytes` is `0`.
     pub fn resolve(self, config_dir: &Path) -> Result<ResolvedConfig> {
         let collections = self
             .collections
@@ -124,6 +160,23 @@ impl Config {
                 let path = path.canonicalize().unwrap_or(path);
                 let exclude =
                     Exclude::new(&c.exclude).with_context(|| format!("collection '{}'", c.name))?;
+                let language = match c.language.as_deref() {
+                    None => Language::English,
+                    Some(name) => Language::parse(name).with_context(|| {
+                        format!(
+                            "collection '{}': unknown language '{name}'; allowed values: {}",
+                            c.name,
+                            Language::ALLOWED
+                        )
+                    })?,
+                };
+                let max_token_bytes = c.max_token_bytes.unwrap_or(DEFAULT_MAX_TOKEN_BYTES);
+                if max_token_bytes == 0 {
+                    bail!(
+                        "collection '{}': max_token_bytes must be greater than 0",
+                        c.name
+                    );
+                }
                 Ok(ResolvedCollection {
                     name: c.name,
                     path,
@@ -131,6 +184,8 @@ impl Config {
                     writable: c.writable,
                     sections: c.sections,
                     exclude,
+                    language,
+                    max_token_bytes,
                 })
             })
             .collect::<Result<_>>()?;
@@ -148,12 +203,12 @@ impl Config {
 /// # Errors
 ///
 /// No config file is found, the one found cannot be read or parsed as RON,
-/// or it has an invalid `exclude` pattern.
+/// or it has an invalid `exclude` pattern, `language` or `max_token_bytes`.
 pub fn load_config(explicit_path: Option<&Path>) -> Result<ResolvedConfig> {
     let (config_path, config_dir) = find_config(explicit_path)?;
     let content = std::fs::read_to_string(&config_path)
         .with_context(|| format!("failed to read config: {}", config_path.display()))?;
-    let config: Config = ron::from_str(&content)
+    let config = Config::from_ron(&content)
         .with_context(|| format!("failed to parse: {}", config_path.display()))?;
     config
         .resolve(&config_dir)
@@ -214,10 +269,60 @@ mod tests {
 
     #[test]
     fn a_config_with_the_old_index_fields_still_loads() {
-        let config: Config = ron::from_str(
+        let config = Config::from_ron(
             r#"(cache_dir: "~/.cache/kb", index_names: Name, collections: [(name: "a", path: "a", description: "")])"#,
         )
         .unwrap();
         assert_eq!(config.collections.len(), 1);
+    }
+
+    #[test]
+    fn a_collection_without_language_or_limit_gets_the_defaults() {
+        let config =
+            Config::from_ron(r#"(collections: [(name: "a", path: "a", description: "")])"#)
+                .unwrap();
+        let resolved = config.resolve(&std::env::temp_dir()).unwrap();
+        assert_eq!(resolved.collections[0].language, Language::English);
+        assert_eq!(
+            resolved.collections[0].max_token_bytes,
+            DEFAULT_MAX_TOKEN_BYTES
+        );
+    }
+
+    #[test]
+    fn language_and_limit_are_resolved() {
+        let config = Config::from_ron(
+            r#"(collections: [(name: "a", path: "a", description: "", language: "russian", max_token_bytes: 80)])"#,
+        )
+        .unwrap();
+        let resolved = config.resolve(&std::env::temp_dir()).unwrap();
+        assert_eq!(resolved.collections[0].language, Language::Russian);
+        assert_eq!(resolved.collections[0].max_token_bytes, 80);
+    }
+
+    #[test]
+    fn an_unknown_language_names_the_collection_and_the_allowed_values() {
+        let config = Config::from_ron(
+            r#"(collections: [(name: "ru", path: "ru", description: "", language: "klingon")])"#,
+        )
+        .unwrap();
+        let err = format!("{:#}", config.resolve(&std::env::temp_dir()).unwrap_err());
+        assert!(
+            err.contains("collection 'ru'") && err.contains("klingon") && err.contains("russian"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_zero_token_limit_names_the_collection() {
+        let config = Config::from_ron(
+            r#"(collections: [(name: "a", path: "a", description: "", max_token_bytes: 0)])"#,
+        )
+        .unwrap();
+        let err = format!("{:#}", config.resolve(&std::env::temp_dir()).unwrap_err());
+        assert!(
+            err.contains("collection 'a'") && err.contains("max_token_bytes"),
+            "{err}"
+        );
     }
 }

@@ -41,7 +41,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ctx.index.sections.len()
     );
 
-    let search_engine = kb_core::search::SearchEngine::build(&ctx.index.documents)?;
+    let search_engine =
+        kb_core::search::SearchEngine::build(&ctx.index.documents, &ctx.collections)?;
     let server = KbMcpServer::new(
         ctx.index,
         search_engine,

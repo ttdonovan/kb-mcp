@@ -182,7 +182,7 @@ fn run(command: Command, ctx: &AppContext) -> Result<(), String> {
             scope,
             max_results,
         } => {
-            let engine = SearchEngine::build(&index.documents)
+            let engine = SearchEngine::build(&index.documents, &ctx.collections)
                 .map_err(|e| format!("Failed to build the search index: {e:#}"))?;
             let results = engine.search(
                 &index.documents,
@@ -371,7 +371,7 @@ fn write(collections: &[ResolvedCollection], args: &WriteArgs) -> Result<(), Str
 
 fn reindex(ctx: &AppContext) -> Result<(), String> {
     // The CLI keeps no index between runs; this checks that every collection scans and indexes.
-    SearchEngine::build(&ctx.index.documents)
+    SearchEngine::build(&ctx.index.documents, &ctx.collections)
         .map_err(|e| format!("Failed to build the search index: {e:#}"))?;
 
     println!(

@@ -32,7 +32,7 @@ pub fn router() -> rmcp::handler::server::router::tool::ToolRouter<KbMcpServer> 
 impl KbMcpServer {
     #[rmcp::tool(
         name = "search",
-        description = "Full-text search across the knowledge base. Uses BM25 ranking with stemming. A page matches any of the words and ranks higher the more it matches, so a question in plain words works. Supports phrases (\"exact match\"), +word to require a word, -word to exclude one, and AND, OR. Returns ranked results with excerpts. Filter by collection name or section scope. Automatically detects and re-syncs stale collections."
+        description = "Full-text search across the knowledge base. Uses BM25 ranking with stemming. A page matches any of the words and ranks higher the more it matches, so a question in plain words works. Supports phrases (\"exact match\"), field prefixes (title:, description:, tags:, body:; each reaches the matching field in every searched collection), +word to require a word, -word to exclude one, and AND, OR. Returns ranked results with excerpts. Filter by collection name or section scope. Automatically detects and re-syncs stale collections."
     )]
     pub(crate) async fn search(
         &self,

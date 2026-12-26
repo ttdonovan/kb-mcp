@@ -10,6 +10,19 @@
             name: "vault",
             path: "vault",
             description: "AI agent memory knowledge vault",
+            // A collection can be stemmed in its language, so other forms of a
+            // word are found in a non-English collection. This applies to the
+            // whole collection, not per file or word; put different languages in
+            // different collections. One of arabic, danish, dutch, english,
+            // finnish, french, german, greek, hungarian, italian, norwegian,
+            // portuguese, romanian, russian, spanish, swedish, tamil, turkish.
+            // Default: english.
+            // language: "russian",
+            // The token-length limit, in UTF-8 bytes; tokens of this length or
+            // longer are dropped. Default: 40, tantivy's en_stem value. A script
+            // that encodes words in two or three bytes per character may need
+            // more, such as 80.
+            // max_token_bytes: 80,
             writable: false,
             sections: [
                 (prefix: "concepts", description: "Memory models, retrieval strategies, token efficiency"),
