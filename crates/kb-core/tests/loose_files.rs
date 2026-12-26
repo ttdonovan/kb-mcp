@@ -15,6 +15,7 @@ use std::path::PathBuf;
 
 use kb_core::config::{ResolvedCollection, SectionDef};
 use kb_core::index::Index;
+use kb_core::search::{DEFAULT_MAX_TOKEN_BYTES, Language};
 use kb_core::types::ROOT_SECTION;
 
 /// Build a fixture vault with one subdirectory section (`golang/`) and one
@@ -46,6 +47,8 @@ fn fixture_collection(test_name: &str) -> (PathBuf, ResolvedCollection) {
             description: "Go docs".to_string(),
         }],
         exclude: kb_core::config::Exclude::default(),
+        language: Language::English,
+        max_token_bytes: DEFAULT_MAX_TOKEN_BYTES,
     };
 
     (root, collection)
@@ -114,7 +117,8 @@ mod search {
     fn loose_root_file_is_searchable_and_scopable() {
         let (root, collection) = fixture_collection("search");
         let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
-        let engine = SearchEngine::build(&index.documents).expect("index builds");
+        let engine = SearchEngine::build(&index.documents, std::slice::from_ref(&collection))
+            .expect("index builds");
 
         // Unscoped search finds the loose doc.
         let results = engine.search(&index.documents, "ownership borrow checker", None, None, 10);
@@ -164,7 +168,8 @@ mod search {
         let rust = root.join("languages").join("rust.md");
         std::fs::write(&rust, "# Rust\n\nThe version says oldtoken.\n").unwrap();
         let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
-        let engine = SearchEngine::build(&index.documents).expect("index builds");
+        let engine = SearchEngine::build(&index.documents, std::slice::from_ref(&collection))
+            .expect("index builds");
         assert_eq!(
             engine
                 .search(&index.documents, "oldtoken", None, None, 10)
@@ -174,7 +179,9 @@ mod search {
 
         std::fs::write(&rust, "# Rust\n\nThe version says newtoken.\n").unwrap();
         let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
-        engine.rebuild(&index.documents).expect("index rebuilds");
+        engine
+            .rebuild(&index.documents, std::slice::from_ref(&collection))
+            .expect("index rebuilds");
         assert!(
             engine
                 .search(&index.documents, "oldtoken", None, None, 10)
@@ -201,7 +208,8 @@ mod search {
         )
         .unwrap();
         let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
-        let engine = SearchEngine::build(&index.documents).expect("index builds");
+        let engine = SearchEngine::build(&index.documents, std::slice::from_ref(&collection))
+            .expect("index builds");
 
         let results = engine.search(&index.documents, "deepmarker", None, None, 10);
         assert_eq!(results.len(), 1, "a word 28 KB into a page is searchable");
@@ -223,7 +231,8 @@ mod search {
         )
         .unwrap();
         let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
-        let engine = SearchEngine::build(&index.documents).expect("index builds");
+        let engine = SearchEngine::build(&index.documents, std::slice::from_ref(&collection))
+            .expect("index builds");
 
         for query in ["quellmoot", "tagzzz"] {
             let results = engine.search(&index.documents, query, None, None, 10);
@@ -255,7 +264,8 @@ mod search {
         )
         .unwrap();
         let index = kb_core::index::Index::build(std::slice::from_ref(&collection));
-        let engine = SearchEngine::build(&index.documents).expect("index builds");
+        let engine = SearchEngine::build(&index.documents, std::slice::from_ref(&collection))
+            .expect("index builds");
         let paths = |query: &str| -> Vec<String> {
             engine
                 .search(&index.documents, query, None, None, 10)

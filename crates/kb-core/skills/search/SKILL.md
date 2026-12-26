@@ -8,7 +8,7 @@ description: Find and read notes in this markdown knowledge base through kb-mcp'
 kb-mcp serves markdown folders ("collections") with a BM25 search index. Read cheaply first, and in full only what matters:
 
 1. `kb_digest` or `list_sections` to see what the knowledge base covers, once per task.
-2. `search` with the words a note would contain. A page matches any of the words and ranks higher the more it has, so a plain question works; `"exact phrase"` matches a phrase, `+word` requires a word and `-word` excludes one. The title, the frontmatter `description` and `tags`, and the body are all searched. Narrow with `collection` or `scope` (a section prefix). Try synonyms if the first query misses.
+2. `search` with the words a note would contain. A page matches any of the words and ranks higher the more it has, so a plain question works; `"exact phrase"` matches a phrase, `+word` requires a word and `-word` excludes one. `title:`, `description:`, `tags:` and `body:` restrict a term or phrase to that field in every searched collection. The title, the frontmatter `description` and `tags`, and the body are all searched. Narrow with `collection` or `scope` (a section prefix). Try synonyms if the first query misses.
 3. Each result has an excerpt around the best match: often enough to answer. `kb_context` on a promising result, with its `path` and `collection`, gives its frontmatter and first paragraph for a fraction of the tokens.
 4. `get_document` (with `path` and `collection`) only for the notes you need whole. It reads from disk, so it is always current.
 

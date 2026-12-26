@@ -96,7 +96,10 @@ impl KbMcpServer {
         for collection in stale {
             index.rebuild_collection(collection, &self.collections);
         }
-        if let Err(e) = self.search_engine.rebuild(&index.documents) {
+        if let Err(e) = self
+            .search_engine
+            .rebuild(&index.documents, &self.collections)
+        {
             tracing::warn!("auto-reindex: failed to rebuild the search index: {e:#}");
         }
     }

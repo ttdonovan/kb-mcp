@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use kb_core::config::ResolvedCollection;
 use kb_core::index::Index;
+use kb_core::search::{DEFAULT_MAX_TOKEN_BYTES, Language};
 
 /// `docs/fleets/mining.md` and `guide/fleets/mining.md`, both `# Mining`.
 fn fixture(test_name: &str) -> (PathBuf, Vec<ResolvedCollection>) {
@@ -32,6 +33,8 @@ fn fixture(test_name: &str) -> (PathBuf, Vec<ResolvedCollection>) {
             writable: false,
             sections: vec![],
             exclude: kb_core::config::Exclude::default(),
+            language: Language::English,
+            max_token_bytes: DEFAULT_MAX_TOKEN_BYTES,
         }
     };
 
@@ -111,7 +114,7 @@ fn search_reports_each_hit_under_its_own_collection() {
 
     let (root, collections) = fixture("search");
     let index = Index::build(&collections);
-    let engine = SearchEngine::build(&index.documents).unwrap();
+    let engine = SearchEngine::build(&index.documents, &collections).unwrap();
 
     let results = engine.search(&index.documents, "mining", None, None, 10);
     let mut found: Vec<(&str, &str)> = results

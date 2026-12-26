@@ -18,7 +18,10 @@ impl KbMcpServer {
         let section_count = new_index.sections.len();
 
         let mut index = self.index.write().await;
-        if let Err(e) = self.search_engine.rebuild(&new_index.documents) {
+        if let Err(e) = self
+            .search_engine
+            .rebuild(&new_index.documents, &self.collections)
+        {
             return Ok(CallToolResult::error(vec![
                 rmcp::model::ContentBlock::text(format!(
                     "Failed to rebuild the search index: {e:#}"

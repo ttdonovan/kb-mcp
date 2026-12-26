@@ -151,7 +151,10 @@ impl KbMcpServer {
         {
             let mut index = self.index.write().await;
             // The note is written either way; if the index fails, a later reindex finds it.
-            if let Err(e) = self.search_engine.rebuild(&new_index.documents) {
+            if let Err(e) = self
+                .search_engine
+                .rebuild(&new_index.documents, &self.collections)
+            {
                 tracing::warn!("kb_write: failed to rebuild the search index: {e:#}");
             }
             *index = new_index;
